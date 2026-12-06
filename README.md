@@ -68,7 +68,8 @@ uv run --locked python preprocessing/preprocess.py
 - [Whole photo and crop](notebooks/experiments/07_full_photo_and_crop.ipynb),
   [dermoscopy teacher](notebooks/experiments/08_dermoscopy_teacher.ipynb), and
   [last-block fine-tuning](notebooks/experiments/09_finetune_last_block.ipynb)
-  compare three ways to improve the binary model.
+  compare three ways to improve the binary model. See the
+  [core model decision](docs/classifier-experiments.md#core-model-decision).
 - [Padded-crop Grad-CAM](notebooks/explain_padded_crop.ipynb) visualizes what
   influenced a prediction. [Legacy Grad-CAM](notebooks/explain_classification.ipynb)
   explains the earlier classifier.

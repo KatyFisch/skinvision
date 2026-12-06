@@ -1,5 +1,30 @@
 # Classifier experiments and decisions
 
+## Core model decision
+
+Keep the **single-view binary model with frozen DermFM-Zero features and
+rotation-augmented training**. It flags **89 of 90 melanomas** with **237 false
+alarms** on MILK10k v2. Rotated training cut 27 false alarms versus originals
+alone while catching the same melanomas. The dermoscopy student matched
+detection with an inconclusive one-alarm gain, and both other new candidates
+missed more melanomas.
+
+| Experiment on the same v2 holdout | Melanomas flagged | False alarms |
+| --- | ---: | ---: |
+| [Rotation baseline](../notebooks/experiments/05_mirrored_rotations.ipynb) | **89/90** | **237/959** |
+| [Full photo + crop](../notebooks/experiments/07_full_photo_and_crop.ipynb) | 87/90 | 259/959 |
+| [Training-only dermoscopy](../notebooks/experiments/08_dermoscopy_teacher.ipynb) | 89/90 | 236/959 |
+| [One-pass last-block fine-tuning](../notebooks/experiments/09_finetune_last_block.ipynb) | 88/90 | 217/959 |
+
+Earlier, mirroring saved three false alarms with an inconclusive interval.
+Four-view scoring saved 20 and missed one additional melanoma. On v1, nevus
+weighting added false alarms, and blending and lighting had inconclusive gains.
+Keep the originals-only 11-class model for naming other diagnoses. It had the
+higher observed macro F1 in its [rotation comparison](../notebooks/experiments/04_multiclass_rotation.ipynb).
+These are exploratory results on reused clinical photos with calibration-set cutoffs.
+
+## Earlier classifier experiments
+
 The retained workflow trains two classifiers on clinical close-ups from MILK10k. Both use
 frozen DermFM-Zero-Open features and three logistic regression heads. Each head fits on
 two development folds after removing the reserved calibration groups. The ensemble
