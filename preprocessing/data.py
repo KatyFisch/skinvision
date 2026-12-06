@@ -1,6 +1,7 @@
 import random
 
 import numpy as np
+import pandas as pd
 import torch
 
 from PIL import Image
@@ -8,6 +9,31 @@ from torch.utils.data import Dataset, DataLoader
 from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+
+
+def load_isic2017_segmentation(data_dir=DATA_DIR):
+    """List all ISIC 2017 training images with their lesion masks.
+
+    Unlike final_data.csv, which keeps only MEL and NV for the classifiers,
+    this includes the seborrheic keratosis (SK) images: segmenting a lesion
+    does not depend on its diagnosis. Paths are relative to `data_dir`, as
+    ISICDataset expects. Run preprocessing/resize_isic.py first.
+
+    Returns one row per image with image_id, diagnosis (MEL, NV or SK), path
+    and path_segmentation.
+    """
+    labels = pd.read_csv(Path(data_dir) / "ISIC-2017_Training_Part3_GroundTruth.csv")
+
+    diagnosis = np.select([labels["melanoma"] == 1, labels["seborrheic_keratosis"] == 1], ["MEL", "SK"], default="NV")
+
+    return pd.DataFrame(
+        {
+            "image_id": labels["image_id"],
+            "diagnosis": diagnosis,
+            "path": [Path("ISIC-2017_Training_resizedImages") / f"{i}.jpg" for i in labels["image_id"]],
+            "path_segmentation": [Path("ISIC-2017_Training_resizedSegmentation") / f"{i}_segmentation.png" for i in labels["image_id"]],
+        }
+    )
 
 
 class BinClassificationDataset(Dataset):
