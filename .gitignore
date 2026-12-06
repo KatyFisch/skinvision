@@ -41,6 +41,7 @@ ENV/
 
 # Allow an example environment file
 !.env.example
+!/.env.sample
 
 # ============================================================
 # Jupyter Notebook

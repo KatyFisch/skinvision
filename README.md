@@ -9,14 +9,26 @@ The local demo shows classifier predictions on curated examples.
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/). Sign in to
 Hugging Face, accept the research terms on the
-[DermFM-Zero model page](https://huggingface.co/redlessone/DermFM-Zero), and log in
-with a read token from that account so the pretrained encoder can download. Run
-these commands from the repository root.
+[DermFM-Zero model page](https://huggingface.co/redlessone/DermFM-Zero), and create
+a [read token](https://huggingface.co/settings/tokens) from that account so the
+pretrained encoder can download.
+
+Copy [.env.sample](.env.sample) to `.env` and set `HF_TOKEN` to your read token.
+Git ignores `.env`. To use the same token from another worktree, pass the
+absolute path to the primary checkout's `.env` as `--env-file`.
+
+```dotenv
+HF_TOKEN=
+```
+
+Start the demo from the repository root.
 
 ```sh
-uv run --locked hf auth login
-uv run --locked python -m demo
+uv run --locked --env-file .env python -m demo
 ```
+
+If you authenticate with `uv run --locked hf auth login`, you can omit
+`--env-file .env` from the demo and training commands.
 
 Open [the local demo](http://127.0.0.1:8765) and pick a sample photo. On the first
 run, the demo also fetches the router and U-Net checkpoints using your Git access
@@ -47,7 +59,7 @@ uv run --locked python preprocessing/preprocess.py
 Open the [classifier training notebook](notebooks/02_train_classifiers.ipynb).
 
 ```sh
-uv run --locked jupyter lab --LabApp.extension_manager=readonly notebooks/02_train_classifiers.ipynb
+uv run --locked --env-file .env jupyter lab --LabApp.extension_manager=readonly notebooks/02_train_classifiers.ipynb
 ```
 
 Set `TASK` to `padded_crop` for melanoma vs. nevus or `direct_11` for all 11
