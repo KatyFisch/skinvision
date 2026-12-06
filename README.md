@@ -54,6 +54,24 @@ uv run --locked python preprocessing/preprocess.py
 - [Segmentation](notebooks/segmentation.ipynb) trains the U-Net on ISIC 2017 with
   the config chosen by the hyperparameter search
   (`uv run python -m skinvision.segmentation.tune`); the notebook explains both.
+- [Nevus weighting experiment](notebooks/experiments/01_nevus_weighting.ipynb)
+  tests whether giving moles more weight reduces melanoma false alarms.
+- [Score blending experiment](notebooks/experiments/02_score_blending.ipynb)
+  compares the two full-photo melanoma scores under the
+  [melanoma benchmark protocol](docs/melanoma-benchmark.md).
+- [Training photo augmentation](notebooks/experiments/03_photo_augmentation.ipynb)
+  compares adding rotations or mild lighting changes to the original photos.
+- [11-class rotation experiment](notebooks/experiments/04_multiclass_rotation.ipynb)
+  tests whether rotated training photos improve non-melanoma diagnoses.
+- [Binary mirroring experiment](notebooks/experiments/05_mirrored_rotations.ipynb)
+  compares rotations with mirrored rotations on the corrected split.
+- [Four-view scoring experiment](notebooks/experiments/06_four_view_scoring.ipynb)
+  tests averaging the binary model's scores across four orientations.
+- [Whole photo and crop](notebooks/experiments/07_full_photo_and_crop.ipynb),
+  [dermoscopy teacher](notebooks/experiments/08_dermoscopy_teacher.ipynb), and
+  [last-block fine-tuning](notebooks/experiments/09_finetune_last_block.ipynb)
+  compare three ways to improve the binary model. See the
+  [core model decision](docs/classifier-experiments.md#core-model-decision).
 - [Padded-crop Grad-CAM](notebooks/explain_padded_crop.ipynb) visualizes what
   influenced a prediction. [Legacy Grad-CAM](notebooks/explain_classification.ipynb)
   explains the earlier classifier.
@@ -64,8 +82,11 @@ Open the [app classifier training notebook](notebooks/train_app_classifiers.ipyn
 uv run --locked --env-file .env jupyter lab --LabApp.extension_manager=readonly notebooks/train_app_classifiers.ipynb
 ```
 
-Set `TASK` to `padded_crop` for melanoma vs. nevus or `direct_11` for all 11
-MILK10k diagnoses. For `padded_crop`, set `SEGMENTATION_MODEL` to
+Set `TASK` to `mel_vs_rest` for melanoma vs. all other MILK10k diagnoses,
+`direct_11` for individual diagnoses, or `padded_crop` for melanoma vs. nevus.
+The default melanoma-vs-rest run uses the
+[rotation baseline](docs/melanoma-benchmark.md).
+For `padded_crop`, set `SEGMENTATION_MODEL` to
 `repo_root / "data/checkpoints/demo-checkpoints-v1/unet_segmentation_full.pth"`
 to reuse the demo’s U-Net.
 Run the cells in order to train, evaluate, and save the model.

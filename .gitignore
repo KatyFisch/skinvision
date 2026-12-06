@@ -93,6 +93,7 @@ logs/
 
 outputs/
 experiments/
+!/notebooks/experiments/
 predictions/
 visualizations/
 results/

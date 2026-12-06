@@ -23,20 +23,27 @@ Launch JupyterLab from the repository root.
 uv run --locked jupyter lab --LabApp.extension_manager=readonly notebooks/train_app_classifiers.ipynb
 ```
 
-Set `TASK` to `padded_crop` for MEL vs. NV or `direct_11` for all 11 MILK10k
-diagnoses. The notebook also exposes the data and output paths, device, batch
+Set `TASK` to `mel_vs_rest` for melanoma vs. all other MILK10k diagnoses,
+`direct_11` for individual diagnoses, or `padded_crop` for melanoma vs. nevus.
+The default melanoma-vs-rest recipe trains on originals plus one rotated copy
+per eligible photo, with equal weight per lesion. Set `ROTATE_TRAINING_PHOTOS`
+to `False` to reproduce the originals-only binary recipe.
+For `direct_11`, set it to `True` to reproduce the
+[11-class rotation experiment](../notebooks/experiments/04_multiclass_rotation.ipynb).
+The notebook also exposes the data and output paths, device, batch
 size, calibration settings, and logistic regression regularization. Run it once
 per task. Clear notebook outputs before committing.
 
 ## Data and outputs
 
 The workflow creates or verifies the [frozen MILK10k splits](eval_split/README.md)
-from the raw release. Set `CATALOG = Path("final_data.csv")` to use Katharina's
+from the raw release. New training defaults to the v2 split, which keeps
+decoded-pixel duplicates together. Set `CATALOG = Path("final_data.csv")` to use Katharina's
 existing image catalog export. Catalog paths resolve relative to the dataset
 directory. The loader verifies image IDs and labels against the frozen split
 and records the catalog checksum. The classifier uses just the clinical photo.
 
-The original clinical frames are 600 × 450. The direct model uses them at
+The original clinical frames are 600 × 450. The full-photo models use them at
 native resolution. The padded-crop recipe frames the lesion with surrounding skin
 and falls back to the original frame for an empty mask. Feature extraction
 caches the frozen embeddings locally. The first run needs the checkpoint and
@@ -44,10 +51,19 @@ can take substantially longer than later runs. For curated inference, the
 direct classifier limits the longest side to 600 pixels for larger images and
 keeps the aspect ratio.
 
-Each saved directory contains `heads.joblib`, `metrics.json`, and calibration
-and holdout predictions. The notebook reloads the heads with the pinned
-DermFM-Zero-Open weights. Padded-crop inference also needs the U-Net checkpoint.
-Keep the raw data, training outputs, and downloaded encoder weights local.
+Each saved directory contains `heads.joblib`, `metrics.json`, calibration and
+holdout predictions, and `run_manifest.json`. Training writes the manifest
+automatically. It records the code revision and working-tree status, dataset
+and image checksums, the exact lesions used to fit each ensemble member,
+calibration and holdout assignments, augmentation settings when enabled,
+component versions, and checksums for the saved weights and reports.
+Embedding cache entries are keyed by image content and
+feature extraction settings. The first run with this cache format rebuilds the
+embeddings.
+
+The notebook reloads the heads with the pinned DermFM-Zero-Open weights.
+Padded-crop inference also needs the U-Net checkpoint. Keep the raw data,
+per-run manifests, training outputs, and downloaded encoder weights local.
 Load model bundles from trusted sources.
 
 The [demo](../README.md#run-the-local-photo-demo) uses the checked-in padded-crop

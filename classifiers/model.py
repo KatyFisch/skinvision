@@ -17,8 +17,8 @@ from classifiers.lesion_crop import PADDED_CROP_SETTINGS, PHOTO_SIZE, crop_with_
 from classifiers.score_bands import melanoma_score_band
 from classifiers.segmentation import LesionSegmenter
 
-Task = Literal["padded_crop", "direct_11"]
-TASK_LABELS = {"padded_crop": ("NV", "MEL"), "direct_11": MILK_DIAGNOSES}
+Task = Literal["padded_crop", "direct_11", "mel_vs_rest"]
+TASK_LABELS = {"padded_crop": ("NV", "MEL"), "direct_11": MILK_DIAGNOSES, "mel_vs_rest": ("NOT_MEL", "MEL")}
 
 
 def ensemble_probabilities(heads: list[Pipeline], features: np.ndarray) -> np.ndarray:
@@ -52,7 +52,8 @@ def load_classifier_run(run_dir: Path, expected_task: Task | None = None) -> tup
 
     cutoff = float(config["methods"][task]["cutoff"])
     heads: list[Pipeline] = joblib.load(run_dir / "heads.joblib")[task]
-    expected_classes = (False, True) if task == "padded_crop" else TASK_LABELS[task]
+    labels = TASK_LABELS[task]
+    expected_classes = (False, True) if len(labels) == 2 else labels
     if not 0 <= cutoff <= 1 or len(heads) != 3 or any(tuple(head.classes_) != expected_classes for head in heads):
         raise ValueError("Expected a valid cutoff and three fitted heads with the saved task's labels")
     return task, cutoff, heads
@@ -107,7 +108,7 @@ class DermFMClassifier:
 
     def predict_file(self, path: Path) -> dict[str, str | float | None]:
         photo = load_rgb(path)
-        if self.task == "direct_11":
+        if self.task != "padded_crop":
             max_edge = max(PHOTO_SIZE)
             photo.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
             return self.predict(photo)
