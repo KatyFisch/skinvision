@@ -57,6 +57,8 @@ uv run --locked python preprocessing/preprocess.py
 - [Score blending experiment](notebooks/experiments/02_score_blending.ipynb)
   compares the two full-photo melanoma scores under the
   [melanoma benchmark protocol](docs/melanoma-benchmark.md).
+- [Training photo augmentation](notebooks/experiments/03_photo_augmentation.ipynb)
+  compares adding rotations or mild lighting changes to the original photos.
 - [Padded-crop Grad-CAM](notebooks/explain_padded_crop.ipynb) visualizes what
   influenced a prediction. [Legacy Grad-CAM](notebooks/explain_classification.ipynb)
   explains the earlier classifier.
