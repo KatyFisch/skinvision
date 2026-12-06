@@ -65,6 +65,10 @@ uv run --locked python preprocessing/preprocess.py
   compares rotations with mirrored rotations on the corrected split.
 - [Four-view scoring experiment](notebooks/experiments/06_four_view_scoring.ipynb)
   tests averaging the binary model's scores across four orientations.
+- [Whole photo and crop](notebooks/experiments/07_full_photo_and_crop.ipynb),
+  [dermoscopy teacher](notebooks/experiments/08_dermoscopy_teacher.ipynb), and
+  [last-block fine-tuning](notebooks/experiments/09_finetune_last_block.ipynb)
+  compare three ways to improve the binary model.
 - [Padded-crop Grad-CAM](notebooks/explain_padded_crop.ipynb) visualizes what
   influenced a prediction. [Legacy Grad-CAM](notebooks/explain_classification.ipynb)
   explains the earlier classifier.
