@@ -28,7 +28,7 @@ from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 
 from classifiers import dermfm_zero
-from classifiers.catalog import load_catalog
+from classifiers.catalog import MILK_DIAGNOSES, load_catalog
 from classifiers.eval_split.create_splits import FULL_MANIFEST_NAME, GROUND_TRUTH_FILE, METADATA_FILE, freeze_splits
 from classifiers.lesion_crop import PADDED_CROP_SETTINGS, crop_with_skin_margin, frame_photo
 from classifiers.model import TASK_LABELS, Task, ensemble_probabilities, predict_labels
@@ -132,7 +132,8 @@ def prepare_data(config: TrainingConfig) -> TrainingData:
         provenance["catalog_sha256"] = catalog.sha256
     parent = parent.set_index("lesion_id")
     calibration = calibration_mask(parent, config.calibration_fraction, config.calibration_seed)
-    rows = parent.loc[parent["diagnosis_code"].isin(TASK_LABELS[config.task])].copy()
+    diagnoses = MILK_DIAGNOSES if config.task == "mel_vs_rest" else TASK_LABELS[config.task]
+    rows = parent.loc[parent["diagnosis_code"].isin(diagnoses)].copy()
     calibration = calibration.loc[rows.index]
     if not (calibration & rows["diagnosis_code"].eq("MEL")).any():
         raise ValueError("Calibration requires at least one reserved melanoma group")
@@ -203,8 +204,9 @@ def fit_model(config: TrainingConfig, data: TrainingData, features: np.ndarray) 
     """Fit three members and choose the cutoff using only reserved development groups."""
     diagnosis = np.asarray(data.rows["diagnosis_code"])
     labels = TASK_LABELS[config.task]
-    targets = diagnosis == "MEL" if config.task == "padded_crop" else diagnosis
-    expected_classes = (False, True) if config.task == "padded_crop" else labels
+    binary = len(labels) == 2
+    targets = diagnosis == "MEL" if binary else diagnosis
+    expected_classes = (False, True) if binary else labels
     heads, counts = [], {}
     with threadpool_limits(limits=4):
         for fold in FOLDS:
@@ -239,6 +241,8 @@ def evaluate_model(
     for split, selected in (("calibration", data.calibration), ("holdout", data.rows["split"].eq("test"))):
         rows = data.rows.loc[selected]
         actual = np.asarray(rows["diagnosis_code"], dtype=str)
+        if config.task == "mel_vs_rest":
+            actual = np.where(actual == "MEL", "MEL", "NOT_MEL")
         with threadpool_limits(limits=4):
             scores = ensemble_probabilities(model.heads, features[selected.to_numpy(dtype=bool)])
         predicted = predict_labels(scores, labels, model.cutoff)

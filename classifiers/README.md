@@ -23,8 +23,9 @@ Launch JupyterLab from the repository root.
 uv run --locked jupyter lab --LabApp.extension_manager=readonly notebooks/train_app_classifiers.ipynb
 ```
 
-Set `TASK` to `padded_crop` for MEL vs. NV or `direct_11` for all 11 MILK10k
-diagnoses. The notebook also exposes the data and output paths, device, batch
+Set `TASK` to `mel_vs_rest` for melanoma vs. all other MILK10k diagnoses,
+`direct_11` for individual diagnoses, or `padded_crop` for melanoma vs. nevus.
+The notebook also exposes the data and output paths, device, batch
 size, calibration settings, and logistic regression regularization. Run it once
 per task. Clear notebook outputs before committing.
 
@@ -36,7 +37,7 @@ existing image catalog export. Catalog paths resolve relative to the dataset
 directory. The loader verifies image IDs and labels against the frozen split
 and records the catalog checksum. The classifier uses just the clinical photo.
 
-The original clinical frames are 600 × 450. The direct model uses them at
+The original clinical frames are 600 × 450. The full-photo models use them at
 native resolution. The padded-crop recipe frames the lesion with surrounding skin
 and falls back to the original frame for an empty mask. Feature extraction
 caches the frozen embeddings locally. The first run needs the checkpoint and

@@ -62,8 +62,9 @@ Open the [app classifier training notebook](notebooks/train_app_classifiers.ipyn
 uv run --locked --env-file .env jupyter lab --LabApp.extension_manager=readonly notebooks/train_app_classifiers.ipynb
 ```
 
-Set `TASK` to `padded_crop` for melanoma vs. nevus or `direct_11` for all 11
-MILK10k diagnoses. For `padded_crop`, set `SEGMENTATION_MODEL` to
+Set `TASK` to `mel_vs_rest` for melanoma vs. all other MILK10k diagnoses,
+`direct_11` for individual diagnoses, or `padded_crop` for melanoma vs. nevus.
+For `padded_crop`, set `SEGMENTATION_MODEL` to
 `repo_root / "data/checkpoints/demo-checkpoints-v1/unet_segmentation_full.pth"`
 to reuse the demo’s U-Net.
 Run the cells in order to train, evaluate, and save the model.

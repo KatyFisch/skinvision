@@ -123,17 +123,23 @@ class ClassifierTrainingTest(TestCase):
             self.assertEqual(set(training["validation_fold"]), {1, 2, 3} - {fold})
             self.assertFalse(calibration.loc[seen].any())
 
-    def test_both_tasks_save_and_reload_with_the_same_decision_rule(self) -> None:
+    def test_tasks_save_and_reload_with_the_same_decision_rule(self) -> None:
         with TemporaryDirectory() as workspace:
             root = Path(workspace)
             checkpoint = root / "unet.pth"
             checkpoint.touch()
-            tasks: tuple[Task, ...] = ("padded_crop", "direct_11")
+            splits = root / "splits"
+            splits.mkdir()
+            (splits / FULL_MANIFEST_NAME).write_text("training fixture")
+            for name in (METADATA_FILE, GROUND_TRUTH_FILE, "clinical.png"):
+                (root / name).write_bytes(b"training fixture")
+            tasks: tuple[Task, ...] = ("padded_crop", "direct_11", "mel_vs_rest")
             for task in tasks:
                 with self.subTest(task=task):
                     config = TrainingConfig(root, task, torch.device("cpu"), segmentation_model=checkpoint)
-                    rows = self.rows.loc[self.rows["diagnosis_code"].isin(TASK_LABELS[task])]
-                    data = TrainingData(rows, self.calibration.loc[rows.index], {})
+                    with patch("classifiers.train.freeze_splits", return_value=self.rows.rename_axis("lesion_id")):
+                        data = prepare_data(config)
+                    rows = data.rows
                     features = np.eye(len(MILK_DIAGNOSES))[[MILK_DIAGNOSES.index(label) for label in rows["diagnosis_code"]]]
                     model = fit_model(config, data, features)
                     reports, predictions = evaluate_model(config, data, features, model)
@@ -188,7 +194,7 @@ class ClassifierTrainingTest(TestCase):
                             demo_score = demo_result["melanoma_score"]
                             assert isinstance(demo_score, float)
                             np.testing.assert_allclose(demo_score, score, rtol=1e-6)
-                    else:
+                    elif task == "direct_11":
                         self.assertNotIn("melanoma_score_band", result)
                         competing_scores = np.zeros(len(reloaded.labels))
                         competing_scores[reloaded.labels.index("MEL")] = 0.50
@@ -196,3 +202,7 @@ class ClassifierTrainingTest(TestCase):
                         competing_scores[reloaded.labels.index("BCC")] = 0.20
                         with patch.object(reloaded, "score_photo", return_value=competing_scores):
                             self.assertEqual(reloaded.predict_other(photo), ("BCC", 0.20))
+                    else:
+                        self.assertEqual(set(rows["diagnosis_code"]), set(MILK_DIAGNOSES))
+                        self.assertEqual(set(predictions["holdout"]["prediction"]), set(TASK_LABELS[task]))
+                        self.assertEqual(reports["holdout"]["classification_report"]["NOT_MEL"]["support"], 100)
