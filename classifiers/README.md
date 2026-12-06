@@ -44,10 +44,18 @@ can take substantially longer than later runs. For curated inference, the
 direct classifier limits the longest side to 600 pixels for larger images and
 keeps the aspect ratio.
 
-Each saved directory contains `heads.joblib`, `metrics.json`, and calibration
-and holdout predictions. The notebook reloads the heads with the pinned
-DermFM-Zero-Open weights. Padded-crop inference also needs the U-Net checkpoint.
-Keep the raw data, training outputs, and downloaded encoder weights local.
+Each saved directory contains `heads.joblib`, `metrics.json`, calibration and
+holdout predictions, and `run_manifest.json`. Training writes the manifest
+automatically. It records the code revision and working-tree status, dataset
+and image checksums, the exact lesions used to fit each ensemble member,
+calibration and holdout assignments, component versions, and checksums for the
+saved weights and reports. Embedding cache entries are keyed by image content and
+feature extraction settings. The first run with this cache format rebuilds the
+embeddings.
+
+The notebook reloads the heads with the pinned DermFM-Zero-Open weights.
+Padded-crop inference also needs the U-Net checkpoint. Keep the raw data,
+per-run manifests, training outputs, and downloaded encoder weights local.
 Load model bundles from trusted sources.
 
 The [demo](../README.md#run-the-local-photo-demo) uses the checked-in padded-crop

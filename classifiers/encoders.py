@@ -3,6 +3,7 @@
 import hashlib
 import json
 from collections.abc import Callable
+from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import cast
@@ -15,7 +16,7 @@ from torch import nn
 from torchvision import transforms
 from torchvision.models import ResNet18_Weights
 
-FEATURE_CACHE_VERSION = 1
+FEATURE_CACHE_VERSION = 2
 
 # The U-Net and legacy cascade both use the ResNet-18 RGB normalization.
 _imagenet = ResNet18_Weights.IMAGENET1K_V1.transforms()
@@ -28,8 +29,14 @@ def imagenet_normalize(photo: Image.Image) -> torch.Tensor:
     return cast(torch.Tensor, _imagenet_normalize(photo))
 
 
-def load_rgb(path: Path) -> Image.Image:
-    with Image.open(path.expanduser()) as photo:
+def load_rgb(path: Path, *, expected_sha256: str | None = None) -> Image.Image:
+    source: Path | BytesIO = path.expanduser()
+    if expected_sha256 is not None:
+        content = path.expanduser().read_bytes()
+        if hashlib.sha256(content).hexdigest() != expected_sha256:
+            raise ValueError(f"Clinical image changed after the dataset was prepared: {path.name}")
+        source = BytesIO(content)
+    with Image.open(source) as photo:
         return ImageOps.exif_transpose(photo).convert("RGB")
 
 
@@ -45,11 +52,10 @@ def cached_embeddings(
     *,
     dtype: torch.dtype,
 ) -> tuple[np.ndarray, dict[str, str], bool]:
-    paths = rows["clinical_path"]
+    images = list(rows[["clinical_path", "clinical_sha256"]].itertuples(index=False, name=None))
     digest = hashlib.sha256(json.dumps(settings, sort_keys=True).encode())
-    for relative_path in paths:
-        image_stat = (data_dir / relative_path).stat()
-        digest.update(f"{relative_path}\0{image_stat.st_size}\0{image_stat.st_mtime_ns}\n".encode())
+    for relative_path, image_sha256 in images:
+        digest.update(f"{relative_path}\0{image_sha256}\n".encode())
     cache_path = data_dir / "experiments" / "mel-nv" / "features" / f"{name}-{digest.hexdigest()}.npy"
     if cache_path.is_file():
         return np.load(cache_path, allow_pickle=False), settings, True
@@ -57,10 +63,10 @@ def cached_embeddings(
     encoder = load_encoder()
     feature_batches = []
     with torch.inference_mode():
-        for start in range(0, len(rows), batch_size):
-            batch = paths.iloc[start : start + batch_size]
-            images = [preprocess(load_rgb(data_dir / path)) for path in batch]
-            embeddings = encoder(torch.stack(images).to(device=device, dtype=dtype)).float().cpu().numpy()
+        for start in range(0, len(images), batch_size):
+            batch = images[start : start + batch_size]
+            tensors = [preprocess(load_rgb(data_dir / path, expected_sha256=image_sha256)) for path, image_sha256 in batch]
+            embeddings = encoder(torch.stack(tensors).to(device=device, dtype=dtype)).float().cpu().numpy()
             feature_batches.append(embeddings)
             if start == 0 or (start // batch_size + 1) % 10 == 0 or start + batch_size >= len(rows):
                 print(f"{name}: encoded {min(start + batch_size, len(rows))}/{len(rows)} lesions", flush=True)

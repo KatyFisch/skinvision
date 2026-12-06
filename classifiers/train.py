@@ -3,13 +3,16 @@
 import hashlib
 import json
 import math
+import platform
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from statistics import NormalDist
+from subprocess import DEVNULL, SubprocessError, check_output
 from tempfile import TemporaryDirectory
+from typing import cast
 
 import joblib
 import numpy as np
@@ -26,12 +29,29 @@ from threadpoolctl import threadpool_limits
 
 from classifiers import dermfm_zero
 from classifiers.catalog import load_catalog
-from classifiers.eval_split.create_splits import FULL_MANIFEST_NAME, freeze_splits
+from classifiers.eval_split.create_splits import FULL_MANIFEST_NAME, GROUND_TRUTH_FILE, METADATA_FILE, freeze_splits
 from classifiers.lesion_crop import PADDED_CROP_SETTINGS, crop_with_skin_margin, frame_photo
 from classifiers.model import TASK_LABELS, Task, ensemble_probabilities, predict_labels
 from classifiers.segmentation import SEGMENTATION_SIZE, LesionSegmenter
 
 FOLDS = (1, 2, 3)
+MILK10K_RELEASE = "10.34970/648456"
+
+
+def file_sha256(path: Path) -> str:
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def training_code() -> dict:
+    repo = Path(__file__).resolve().parents[1]
+    try:
+        commit = check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True, timeout=5, stderr=DEVNULL).strip()
+        dirty = bool(check_output(["git", "status", "--porcelain"], cwd=repo, text=True, timeout=5, stderr=DEVNULL).strip())
+    except (OSError, SubprocessError):
+        commit, dirty = None, None
+    lockfile = repo / "uv.lock"
+    return {"commit": commit, "dirty": dirty, "uv_lock_sha256": file_sha256(lockfile) if lockfile.is_file() else None}
 
 
 def default_device() -> torch.device:
@@ -93,20 +113,30 @@ def calibration_mask(rows: pd.DataFrame, fraction: float = 0.20, seed: int = 42)
 def prepare_data(config: TrainingConfig) -> TrainingData:
     data_dir = config.data_dir.expanduser().resolve()
     parent = freeze_splits(data_dir).rename_axis("lesion_id").reset_index()
+    split_manifest = Path("splits") / FULL_MANIFEST_NAME
     provenance = {
-        "manifest_sha256": hashlib.sha256((data_dir / "splits" / FULL_MANIFEST_NAME).read_bytes()).hexdigest(),
-        "ground_truth": "MILK10k_Training_GroundTruth.csv",
+        "split_manifest": split_manifest.as_posix(),
+        "manifest_sha256": file_sha256(data_dir / split_manifest),
+        "ground_truth": GROUND_TRUTH_FILE,
+        "dataset": {
+            "name": "MILK10k",
+            "release_doi": MILK10K_RELEASE,
+            "source_files": {name: file_sha256(data_dir / name) for name in (METADATA_FILE, GROUND_TRUTH_FILE)},
+        },
+        "code": training_code(),
     }
     if config.catalog is not None:
         catalog = load_catalog(config.catalog, data_dir)
         parent = catalog.milk_lesions(parent)
+        provenance["catalog"] = config.catalog.name
         provenance["catalog_sha256"] = catalog.sha256
     parent = parent.set_index("lesion_id")
     calibration = calibration_mask(parent, config.calibration_fraction, config.calibration_seed)
-    rows = parent.loc[parent["diagnosis_code"].isin(TASK_LABELS[config.task])]
+    rows = parent.loc[parent["diagnosis_code"].isin(TASK_LABELS[config.task])].copy()
     calibration = calibration.loc[rows.index]
     if not (calibration & rows["diagnosis_code"].eq("MEL")).any():
         raise ValueError("Calibration requires at least one reserved melanoma group")
+    rows["clinical_sha256"] = [file_sha256(data_dir / path) for path in rows["clinical_path"]]
     return TrainingData(rows, calibration, provenance)
 
 
@@ -118,8 +148,7 @@ def extract_features(config: TrainingConfig, data: TrainingData) -> tuple[np.nda
     if config.task == "padded_crop":
         assert config.segmentation_model is not None
         checkpoint = config.segmentation_model.expanduser().resolve()
-        with checkpoint.open("rb") as weights:
-            checksum = hashlib.file_digest(weights, "sha256").hexdigest()
+        checksum = file_sha256(checkpoint)
         settings = {
             "transform": "padded_crop",
             "segmentation_checkpoint_sha256": checksum,
@@ -166,17 +195,20 @@ def fit_frozen_head(features: np.ndarray, targets: np.ndarray, regularization_c:
     return make_pipeline(StandardScaler(), LogisticRegression(C=regularization_c, max_iter=2000)).fit(features, targets)
 
 
+def member_training_mask(data: TrainingData, fold: int) -> pd.Series:
+    return cast(pd.Series, data.rows["split"].eq("train") & ~data.calibration & data.rows["validation_fold"].ne(fold).fillna(False))
+
+
 def fit_model(config: TrainingConfig, data: TrainingData, features: np.ndarray) -> FittedModel:
     """Fit three members and choose the cutoff using only reserved development groups."""
     diagnosis = np.asarray(data.rows["diagnosis_code"])
     labels = TASK_LABELS[config.task]
     targets = diagnosis == "MEL" if config.task == "padded_crop" else diagnosis
     expected_classes = (False, True) if config.task == "padded_crop" else labels
-    eligible = data.rows["split"].eq("train") & ~data.calibration
     heads, counts = [], {}
     with threadpool_limits(limits=4):
         for fold in FOLDS:
-            train = (eligible & data.rows["validation_fold"].ne(fold).fillna(False)).to_numpy(dtype=bool)
+            train = member_training_mask(data, fold).to_numpy(dtype=bool)
             if tuple(np.unique(targets[train])) != expected_classes:
                 raise ValueError(f"Training outside fold {fold} is missing a class")
             heads.append(fit_frozen_head(features[train], targets[train], config.regularization_c))
@@ -248,7 +280,7 @@ def save_model(
     output_root.mkdir(parents=True, exist_ok=True)
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     output = output_root / f"{config.task.replace('_', '-')}-{run_id}"
-    metrics = {
+    run_metadata = {
         "task": config.task,
         "diagnosis_order": TASK_LABELS[config.task],
         "methods": {config.task: {"cutoff": model.cutoff}},
@@ -260,7 +292,6 @@ def save_model(
         "training_rows_per_member": model.training_rows_per_member,
         **data.provenance,
         **provenance,
-        **reports,
     }
     with TemporaryDirectory(dir=output_root) as temp:
         staging = Path(temp) / "model"
@@ -268,6 +299,20 @@ def save_model(
         for split, rows in predictions.items():
             rows.to_csv(staging / f"{split}_predictions.csv")
         joblib.dump({config.task: model.heads}, staging / "heads.joblib")
-        (staging / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+        (staging / "metrics.json").write_text(json.dumps({**run_metadata, **reports}, indent=2) + "\n", encoding="utf-8")
+        assignments = data.rows[["clinical_path", "clinical_sha256", "diagnosis_code", "group_id", "validation_fold"]].copy()
+        assignments["role"] = np.select(
+            [data.calibration, data.rows["split"].eq("test")], ["calibration", "holdout"], default="development"
+        )
+        manifest = {
+            "schema_version": 1,
+            "run_id": output.name,
+            **run_metadata,
+            "runtime": {"python": platform.python_version(), "batch_size": config.batch_size},
+            "samples": assignments.rename_axis("lesion_id").reset_index().to_dict(orient="records"),
+            "fit_lesions_by_member": {fold: data.rows.index[member_training_mask(data, fold)].tolist() for fold in FOLDS},
+            "artifacts": {path.name: {"sha256": file_sha256(path)} for path in sorted(staging.iterdir())},
+        }
+        (staging / "run_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         staging.rename(output)
     return output

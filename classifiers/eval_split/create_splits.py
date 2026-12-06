@@ -15,6 +15,8 @@ from classifiers.catalog import MILK_DIAGNOSES
 
 MANIFEST_NAME = "milk10k-mel-nv-v1.csv"
 FULL_MANIFEST_NAME = "milk10k-v1.csv"
+METADATA_FILE = "MILK10k_Training_Metadata.csv"
+GROUND_TRUTH_FILE = "MILK10k_Training_GroundTruth.csv"
 TARGET_BY_DIAGNOSIS = {"NV": 0, "MEL": 1}
 SEED = 42
 SHUFFLES = 24
@@ -24,7 +26,7 @@ BALANCE_COLUMNS = ["diagnosis_code", *METADATA_COLUMNS]
 
 
 def load_lesions(data_dir: Path) -> pd.DataFrame:
-    metadata = pd.read_csv(data_dir / "MILK10k_Training_Metadata.csv", dtype={"age_approx": "Int64", "skin_tone_class": "Int64"})
+    metadata = pd.read_csv(data_dir / METADATA_FILE, dtype={"age_approx": "Int64", "skin_tone_class": "Int64"})
     if metadata[["lesion_id", "isic_id", "image_type"]].isna().to_numpy().any() or not metadata["isic_id"].is_unique:
         raise ValueError("Image metadata needs complete keys and a unique isic_id per row")
 
@@ -34,7 +36,7 @@ def load_lesions(data_dir: Path) -> pd.DataFrame:
         raise ValueError("Expected one clinical close-up and one dermoscopic image per lesion")
     paths = paths.rename(columns=IMAGE_COLUMNS).rename_axis(columns=None)
 
-    targets = pd.read_csv(data_dir / "MILK10k_Training_GroundTruth.csv").set_index("lesion_id")
+    targets = pd.read_csv(data_dir / GROUND_TRUTH_FILE).set_index("lesion_id")
     if not targets.index.is_unique:
         raise ValueError("Ground truth needs a unique lesion_id per row")
     if set(targets.columns) != set(MILK_DIAGNOSES):

@@ -1,3 +1,5 @@
+import json
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -10,10 +12,21 @@ from PIL import Image
 
 from classifiers.catalog import MILK_DIAGNOSES
 from classifiers.dermfm_zero import WEIGHTS_SHA256
+from classifiers.encoders import cached_embeddings
+from classifiers.eval_split.create_splits import FULL_MANIFEST_NAME, GROUND_TRUTH_FILE, METADATA_FILE
 from classifiers.export_padded_crop import PaddedCropTorchModel, export_heads
 from classifiers.model import TASK_LABELS, DermFMClassifier, Task
 from classifiers.score_bands import melanoma_score_band
-from classifiers.train import TrainingConfig, TrainingData, calibration_mask, evaluate_model, fit_frozen_head, fit_model, save_model
+from classifiers.train import (
+    TrainingConfig,
+    TrainingData,
+    calibration_mask,
+    evaluate_model,
+    fit_frozen_head,
+    fit_model,
+    prepare_data,
+    save_model,
+)
 
 
 class ClassifierTrainingTest(TestCase):
@@ -31,8 +44,63 @@ class ClassifierTrainingTest(TestCase):
                 for group in range(5)
                 for _ in range(2)
             ]
-        )
+        ).rename_axis("lesion_id")
+        self.rows["clinical_path"] = "clinical.png"
+        self.rows["clinical_sha256"] = sha256(b"test photo").hexdigest()
         self.calibration = calibration_mask(self.rows)
+
+    def test_prepare_data_records_checksums_for_the_dataset_and_clinical_inputs(self) -> None:
+        with TemporaryDirectory() as workspace:
+            root = Path(workspace)
+            (root / "splits").mkdir()
+            inputs = {
+                METADATA_FILE: b"metadata",
+                GROUND_TRUTH_FILE: b"labels",
+                f"splits/{FULL_MANIFEST_NAME}": b"assignments",
+                "clinical.png": b"clinical image bytes",
+            }
+            for name, content in inputs.items():
+                (root / name).write_bytes(content)
+            config = TrainingConfig(root, "direct_11", torch.device("cpu"))
+            with patch("classifiers.train.freeze_splits", return_value=self.rows):
+                data = prepare_data(config)
+            self.assertEqual(data.provenance["manifest_sha256"], sha256(inputs[f"splits/{FULL_MANIFEST_NAME}"]).hexdigest())
+            self.assertEqual(
+                data.provenance["dataset"]["source_files"],
+                {name: sha256(inputs[name]).hexdigest() for name in (METADATA_FILE, GROUND_TRUTH_FILE)},
+            )
+            self.assertEqual(data.rows["clinical_sha256"].unique().tolist(), [sha256(inputs["clinical.png"]).hexdigest()])
+
+    def test_embedding_cache_tracks_image_content(self) -> None:
+        with TemporaryDirectory() as workspace:
+            root = Path(workspace)
+            path = root / "clinical.png"
+            rows = pd.DataFrame({"clinical_path": [path.name], "clinical_sha256": [""]})
+
+            def encode() -> tuple[np.ndarray, dict[str, str], bool]:
+                return cached_embeddings(
+                    "test",
+                    rows,
+                    root,
+                    torch.device("cpu"),
+                    1,
+                    lambda photo: torch.tensor(np.asarray(photo)[0, 0, :1]),
+                    lambda: torch.nn.Identity(),
+                    {},
+                    dtype=torch.float32,
+                )
+
+            for pixel in (0, 255):
+                Image.new("RGB", (1, 1), (pixel, 0, 0)).save(path)
+                rows.loc[0, "clinical_sha256"] = sha256(path.read_bytes()).hexdigest()
+                embeddings, _, reused = encode()
+                self.assertFalse(reused)
+                self.assertEqual(embeddings.item(), pixel)
+                self.assertTrue(encode()[2])
+
+            rows.loc[0, "clinical_sha256"] = "unexpected image hash"
+            with self.assertRaisesRegex(ValueError, "Clinical image changed"):
+                encode()
 
     def test_calibration_groups_and_holdout_are_excluded_from_every_ensemble_member(self) -> None:
         rows = self.rows
@@ -76,6 +144,25 @@ class ClassifierTrainingTest(TestCase):
                             empty_mask_policy="original_photo",
                         )
                     output = save_model(config, data, model, provenance, reports, predictions, root)
+                    manifest = json.loads((output / "run_manifest.json").read_text())
+                    self.assertEqual(manifest["run_id"], output.name)
+                    self.assertEqual(manifest["encoder"]["sha256"], WEIGHTS_SHA256)
+                    self.assertEqual(
+                        {row["lesion_id"] for row in manifest["samples"] if row["role"] == "calibration"}, set(rows.index[data.calibration])
+                    )
+                    self.assertEqual(
+                        {row["lesion_id"] for row in manifest["samples"] if row["role"] == "holdout"}, set(predictions["holdout"].index)
+                    )
+                    self.assertEqual(
+                        {fold: len(lesions) for fold, lesions in manifest["fit_lesions_by_member"].items()},
+                        {str(fold): count for fold, count in model.training_rows_per_member.items()},
+                    )
+                    self.assertEqual(
+                        set(manifest["artifacts"]),
+                        {"heads.joblib", "metrics.json", "calibration_predictions.csv", "holdout_predictions.csv"},
+                    )
+                    for filename, artifact in manifest["artifacts"].items():
+                        self.assertEqual(artifact["sha256"], sha256((output / filename).read_bytes()).hexdigest())
                     sample_id = predictions["holdout"].index[-1]
                     sample = features[rows.index.get_loc(sample_id)]
                     photo = Image.new("RGB", (16, 16))
