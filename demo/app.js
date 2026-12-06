@@ -67,7 +67,6 @@ const heatmapControls = document.getElementById('heatmap-controls');
 const heatmapToggle = document.getElementById('heatmap-toggle');
 const heatmapNote = document.getElementById('heatmap-note');
 const lesionPath = document.getElementById('lesion-path');
-const lesionStrokes = document.getElementById('lesion-strokes');
 const maskScanLine = document.getElementById('mask-scan-line');
 const cropControls = document.getElementById('crop-controls');
 const cropZoom = /** @type {HTMLInputElement} */ (document.getElementById('crop-zoom'));
@@ -151,6 +150,7 @@ function showResult(state) {
 function setHeatmapVisible(visible) {
   heatmapToggle.setAttribute('aria-pressed', String(visible));
   heatmapOverlay.hidden = !visible;
+  cropFrame.classList.toggle('has-heatmap', visible);
 }
 
 heatmapToggle.addEventListener('click', () => setHeatmapVisible(heatmapOverlay.hidden));
@@ -477,7 +477,7 @@ async function revealOutline(path, pending, scanFinished) {
   if (!path) return;
   lesionPath.setAttribute('d', path);
   cropFrame.classList.add('has-outline');
-  await finishAnimations(lesionStrokes);
+  await finishAnimations(lesionPath);
 }
 
 analyze.addEventListener('click', async () => {

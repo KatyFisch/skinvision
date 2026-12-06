@@ -47,12 +47,13 @@
               <img class="heatmap-overlay" id="heatmap-overlay" alt="" hidden>
               <svg class="lesion-outline" viewBox="0 0 600 450">
                 <defs>
-                  <path id="lesion-path" pathLength="1" vector-effect="non-scaling-stroke"/>
+                  <linearGradient id="lesion-gradient" x1="0%" y1="28%" x2="100%" y2="72%">
+                    <stop offset="0%"/>
+                    <stop offset="48%"/>
+                    <stop offset="100%"/>
+                  </linearGradient>
                 </defs>
-                <g id="lesion-strokes" fill="none" stroke-linecap="round" stroke-linejoin="round">
-                  <use href="#lesion-path" stroke="#000" stroke-width="3.5"/>
-                  <use href="#lesion-path" stroke="#fff" stroke-width="2"/>
-                </g>
+                <path id="lesion-path" pathLength="1" fill="none" stroke="url(#lesion-gradient)" vector-effect="non-scaling-stroke"/>
               </svg>
             </div>
             <div class="crop-grid" aria-hidden="true"></div>
