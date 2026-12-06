@@ -66,7 +66,7 @@ analysis, label mapping, and known limits on splitting and evaluation.
 
 ## 2. Train and evaluate the retained classifiers
 
-Run the [training notebook](notebooks/02_train_classifiers.ipynb) from the
+Run the [training notebook](notebooks/train_app_classifiers.ipynb) from the
 raw MILK10k release. It uses the frozen split, prepares clinical close-ups,
 fits the three-member ensemble, calibrates its melanoma cutoff on reserved
 development groups, reports holdout performance, and saves and reloads the

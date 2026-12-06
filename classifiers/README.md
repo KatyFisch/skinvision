@@ -1,6 +1,6 @@
 # Train the lesion classifiers
 
-Use [Train and use a clinical-photo classifier](../notebooks/02_train_classifiers.ipynb)
+Use [Train the app classifiers](../notebooks/train_app_classifiers.ipynb)
 to go from the raw MILK10k release to a saved model and a prediction.
 
 ## Set up
@@ -20,7 +20,7 @@ to go from the raw MILK10k release to a saved model and a prediction.
 Launch JupyterLab from the repository root.
 
 ```sh
-uv run --locked jupyter lab --LabApp.extension_manager=readonly notebooks/02_train_classifiers.ipynb
+uv run --locked jupyter lab --LabApp.extension_manager=readonly notebooks/train_app_classifiers.ipynb
 ```
 
 Set `TASK` to `padded_crop` for MEL vs. NV or `direct_11` for all 11 MILK10k

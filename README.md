@@ -56,10 +56,10 @@ uv run --locked python preprocessing/preprocess.py
   influenced a prediction. [Legacy Grad-CAM](notebooks/explain_classification.ipynb)
   explains the earlier classifier.
 
-Open the [classifier training notebook](notebooks/02_train_classifiers.ipynb).
+Open the [app classifier training notebook](notebooks/train_app_classifiers.ipynb).
 
 ```sh
-uv run --locked --env-file .env jupyter lab --LabApp.extension_manager=readonly notebooks/02_train_classifiers.ipynb
+uv run --locked --env-file .env jupyter lab --LabApp.extension_manager=readonly notebooks/train_app_classifiers.ipynb
 ```
 
 Set `TASK` to `padded_crop` for melanoma vs. nevus or `direct_11` for all 11

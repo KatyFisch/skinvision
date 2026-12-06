@@ -1,6 +1,6 @@
 # Frozen MILK10k split
 
-The [training notebook](../../notebooks/02_train_classifiers.ipynb) creates or
+The [training notebook](../../notebooks/train_app_classifiers.ipynb) creates or
 verifies both manifests from the original MILK10k release. To generate or verify
 just the manifests from the repository root, run the command below.
 

@@ -16,7 +16,7 @@ previously saved ResNet-18 cascade bundles for inference.
 
 Full historical recipes and commands are in Git at `4ae2c1c`. The run IDs below
 refer to local artifacts under the ignored `data/experiments/` directory.
-[Train the retained models](../notebooks/02_train_classifiers.ipynb)
+[Train the retained models](../notebooks/train_app_classifiers.ipynb)
 
 ## MEL vs. NV and segmentation
 
