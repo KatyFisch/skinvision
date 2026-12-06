@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
-from PIL import Image
+from PIL import Image, ImageOps
 
 from classifiers import dermfm_zero
 
@@ -16,6 +16,8 @@ if TYPE_CHECKING:
 
 AUGMENTATION_SEED = 42
 AUGMENTATION_VERSION = "1"
+MIRROR_SEED = 43
+MIRROR_FRACTION = 0.5
 ROTATIONS = (Image.Transpose.ROTATE_90, Image.Transpose.ROTATE_180, Image.Transpose.ROTATE_270)
 ROTATION_VIEW_WEIGHT = 0.5
 EXPOSURES = (0.90, 1.10)
@@ -44,29 +46,42 @@ def encode_development_variants(config: TrainingConfig, data: TrainingData, *, i
     """Encode one variant per selected recipe on non-calibration development photos."""
     development = data.rows.loc[data.rows["split"].eq("train") & ~data.calibration]
     generator = np.random.default_rng(AUGMENTATION_SEED)
+    mirrored = np.random.default_rng(MIRROR_SEED).permutation(len(development)) < int(len(development) * MIRROR_FRACTION)
     recipes = [("Rotations", rotation_variants())]
     if include_lighting:
         recipes.append(("Lighting", lighting_variants()))
+
+    def encode(batch: pd.DataFrame, name: str, transform: Callable[[Image.Image], Image.Image]) -> np.ndarray:
+        print(f"{name}: {len(batch)} development photos", flush=True)
+        features, _, cached = dermfm_zero.encode_clinical(
+            batch,
+            config.data_dir,
+            config.device,
+            config.batch_size,
+            prepare_photo=transform,
+            image_settings={"augmentation": name, "augmentation_version": AUGMENTATION_VERSION},
+        )
+        if features.ndim != 2 or len(features) != len(batch) or not np.isfinite(features).all():
+            raise ValueError(f"Invalid embeddings for {name}")
+        print(f"Embeddings cached: {'yes' if cached else 'newly encoded'}", flush=True)
+        return features
+
     encoded = {}
     for family, variants in recipes:
         assignments = generator.permutation(len(development)) % len(variants)
         parts = []
         for index, (name, transform) in enumerate(variants):
-            batch = development.iloc[assignments == index]
+            assigned = assignments == index
+            batch = development.iloc[assigned]
             if batch.empty:
                 continue
-            print(f"{family}, {name}: {len(batch)} development photos", flush=True)
-            features, _, cached = dermfm_zero.encode_clinical(
-                batch,
-                config.data_dir,
-                config.device,
-                config.batch_size,
-                prepare_photo=transform,
-                image_settings={"augmentation": name, "augmentation_version": AUGMENTATION_VERSION},
-            )
-            if features.ndim != 2 or len(features) != len(batch) or not np.isfinite(features).all():
-                raise ValueError(f"Invalid embeddings for {name}")
-            print(f"Embeddings cached: {'yes' if cached else 'newly encoded'}", flush=True)
+            features = encode(batch, name, transform)
+            selected = mirrored[assigned]
+            if config.mirror_rotated_photos and family == "Rotations" and selected.any():
+                features = features.copy()
+                features[selected] = encode(
+                    batch.iloc[selected], f"{name},horizontal_mirror", lambda image, transform=transform: ImageOps.mirror(transform(image))
+                )
             parts.append(pd.DataFrame(features, index=batch.index))
         encoded[family] = pd.concat(parts, verify_integrity=True).loc[development.index]
     return encoded

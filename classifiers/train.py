@@ -28,9 +28,17 @@ from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 
 from classifiers import dermfm_zero
-from classifiers.augmentation import AUGMENTATION_SEED, AUGMENTATION_VERSION, ROTATION_VIEW_WEIGHT, ROTATIONS, encode_development_variants
+from classifiers.augmentation import (
+    AUGMENTATION_SEED,
+    AUGMENTATION_VERSION,
+    MIRROR_FRACTION,
+    MIRROR_SEED,
+    ROTATION_VIEW_WEIGHT,
+    ROTATIONS,
+    encode_development_variants,
+)
 from classifiers.catalog import MILK_DIAGNOSES, load_catalog
-from classifiers.eval_split.create_splits import FULL_MANIFEST_NAME, GROUND_TRUTH_FILE, METADATA_FILE, freeze_splits
+from classifiers.eval_split.create_splits import DEFAULT_SPLIT_VERSION, GROUND_TRUTH_FILE, METADATA_FILE, SplitVersion, freeze_splits
 from classifiers.lesion_crop import PADDED_CROP_SETTINGS, crop_with_skin_margin, frame_photo
 from classifiers.model import TASK_LABELS, Task, ensemble_probabilities, predict_labels
 from classifiers.segmentation import SEGMENTATION_SIZE, LesionSegmenter
@@ -72,6 +80,8 @@ class TrainingConfig:
     sensitivity_target: float = 0.95
     regularization_c: float = 1.0
     rotate_training_photos: bool = False
+    split_version: SplitVersion = DEFAULT_SPLIT_VERSION
+    mirror_rotated_photos: bool = False
 
     def __post_init__(self) -> None:
         if self.task not in TASK_LABELS:
@@ -80,6 +90,8 @@ class TrainingConfig:
             raise ValueError("Padded-crop training requires a U-Net checkpoint file")
         if self.rotate_training_photos and self.task == "padded_crop":
             raise ValueError("Rotation augmentation requires a full-photo training task")
+        if self.mirror_rotated_photos and not self.rotate_training_photos:
+            raise ValueError("Mirroring rotated copies requires rotation augmentation")
         if self.batch_size < 1 or not math.isfinite(self.regularization_c) or self.regularization_c <= 0:
             raise ValueError("Batch size and regularization C must be positive")
         if not 0 < self.calibration_fraction < 1 or not 0 < self.sensitivity_target <= 1:
@@ -116,8 +128,8 @@ def calibration_mask(rows: pd.DataFrame, fraction: float = 0.20, seed: int = 42)
 
 def prepare_data(config: TrainingConfig) -> TrainingData:
     data_dir = config.data_dir.expanduser().resolve()
-    parent = freeze_splits(data_dir).rename_axis("lesion_id").reset_index()
-    split_manifest = Path("splits") / FULL_MANIFEST_NAME
+    parent = freeze_splits(data_dir, version=config.split_version).rename_axis("lesion_id").reset_index()
+    split_manifest = Path("splits") / f"milk10k-{config.split_version}.csv"
     provenance = {
         "split_manifest": split_manifest.as_posix(),
         "manifest_sha256": file_sha256(data_dir / split_manifest),
@@ -320,6 +332,8 @@ def save_model(
             "original_weight": ROTATION_VIEW_WEIGHT,
             "variant_weight": ROTATION_VIEW_WEIGHT,
         }
+        if config.mirror_rotated_photos:
+            run_metadata["photo_augmentation"].update(mirror_axis="horizontal", mirror_fraction=MIRROR_FRACTION, mirror_seed=MIRROR_SEED)
     with TemporaryDirectory(dir=output_root) as temp:
         staging = Path(temp) / "model"
         staging.mkdir()

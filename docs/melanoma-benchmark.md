@@ -3,12 +3,13 @@
 ## What counts as an improvement
 
 - Compare the candidate with the full-photo **melanoma-vs-rest rotation
-  baseline** from [experiment 03](../notebooks/experiments/03_photo_augmentation.ipynb).
+  baseline** introduced in [experiment 03](../notebooks/experiments/03_photo_augmentation.ipynb)
+  and refit on the corrected split in [experiment 05](../notebooks/experiments/05_mirrored_rotations.ipynb).
   It uses frozen DermFM-Zero features and logistic heads with C = 0.01.
   Each training photo and its randomly assigned quarter-turn copy each have
-  half weight. Calibration and scoring use a single original photo. The
-  recorded MILK10k result is **90 of 90 melanomas flagged and 232 of 958
-  false alarms**. Use the same photos and diagnosis labels for both models.
+  half weight. Calibration and scoring use a single original photo. Use
+  the same photos and diagnosis labels from the corrected v2 split for
+  both models.
 - Use grouped development folds for fitting and selection. Set each model's
   cutoff on the reserved calibration photos at the highest cutoff that flags
   at least **95% of calibration melanomas**. Lock the cutoffs before examining
@@ -27,7 +28,9 @@
   spanning zero is inconclusive. The benchmark has been examined repeatedly
   and has no patient IDs, so these comparisons remain exploratory.
 
-Experiments 01–03 used the originals-only binary model as their reference.
+Experiments 01–04 used the original v1 split. That rotation benchmark flagged
+90 of 90 melanomas with 232 false alarms. v2 groups identical decoded pixels
+and keeps test-linked groups together in the holdout.
 The [training notebook](../notebooks/train_app_classifiers.ipynb) reproduces
 and saves the new binary baseline by default.
 

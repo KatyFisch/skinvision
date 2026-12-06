@@ -37,7 +37,8 @@ per task. Clear notebook outputs before committing.
 ## Data and outputs
 
 The workflow creates or verifies the [frozen MILK10k splits](eval_split/README.md)
-from the raw release. Set `CATALOG = Path("final_data.csv")` to use Katharina's
+from the raw release. New training defaults to the v2 split, which keeps
+decoded-pixel duplicates together. Set `CATALOG = Path("final_data.csv")` to use Katharina's
 existing image catalog export. Catalog paths resolve relative to the dataset
 directory. The loader verifies image IDs and labels against the frozen split
 and records the catalog checksum. The classifier uses just the clinical photo.

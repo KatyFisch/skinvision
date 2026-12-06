@@ -9,19 +9,22 @@ uv run --locked python -m classifiers.eval_split.create_splits --include-full
 ```
 
 Pass `--data-dir /path/to/data` or set `MILK10K_DATA_DIR` to use shared data.
-Both CSVs stay in the ignored `splits/` directory under the data directory.
+The CSVs stay in the ignored `splits/` directory under the data directory.
 
-- `milk10k-v1.csv` records 5,240 lesions across all 11 diagnoses, with 4,192
-  development lesions and 1,048 holdout lesions.
-- `milk10k-mel-nv-v1.csv` retains 957 development and 239 holdout lesions from
-  the parent split and adds the binary target, with NV as 0 and MEL as 1.
+- **v2 (default)** uses decoded RGB pixels from both views to catch copies
+  with different file metadata or encodings. It keeps the original holdout
+  and moves any linked cases into it. Other newly linked cases share their
+  earliest development fold. The full split has 5,240 lesions, including
+  1,049 holdout lesions. Calibration is selected again by whole groups.
+- **v1 (`--version v1`)** preserves the original byte-hash split and the
+  1,048-lesion holdout used by experiments 01–04.
 
 Each row records clinical and dermoscopic paths relative to the data directory,
-diagnosis, duplicate group, split, and development fold. The seed-42 generator
-recreates the original split before filtering. Paired images and exact duplicates
-stay together. The source lacks patient IDs. An existing version is verified
-before use. Changed assignments require a new manifest version. Use the same
-input release and lockfile to reproduce the manifests.
+diagnosis, duplicate group, split, and development fold in `milk10k-<version>.csv`.
+The `milk10k-mel-nv-<version>.csv` subset adds the binary target, with NV as 0
+and MEL as 1. The seed-42 generator recreates the original split before
+grouping and filtering. The source lacks patient IDs. An existing version is
+verified before use. Changed assignments require a new manifest version.
 
 Calibration groups are reserved within the development folds. Each ensemble head
 fits on the non-calibration groups from two folds. The holdout is evaluated

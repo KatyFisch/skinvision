@@ -5,16 +5,18 @@ import hashlib
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import cast
+from typing import Literal, cast
 
 import numpy as np
 import pandas as pd
+from PIL import Image, ImageOps
 from sklearn.model_selection import StratifiedGroupKFold
 
 from classifiers.catalog import MILK_DIAGNOSES
 
-MANIFEST_NAME = "milk10k-mel-nv-v1.csv"
-FULL_MANIFEST_NAME = "milk10k-v1.csv"
+SplitVersion = Literal["v1", "v2"]
+DEFAULT_SPLIT_VERSION: SplitVersion = "v2"
+FULL_MANIFEST_NAME = f"milk10k-{DEFAULT_SPLIT_VERSION}.csv"
 METADATA_FILE = "MILK10k_Training_Metadata.csv"
 GROUND_TRUTH_FILE = "MILK10k_Training_GroundTruth.csv"
 TARGET_BY_DIAGNOSIS = {"NV": 0, "MEL": 1}
@@ -51,7 +53,7 @@ def load_lesions(data_dir: Path) -> pd.DataFrame:
     return paths.join(labels).join(clinical[METADATA_COLUMNS]).sort_index()
 
 
-def duplicate_groups(lesions: pd.DataFrame, data_dir: Path) -> list[str]:
+def duplicate_groups(lesions: pd.DataFrame, data_dir: Path, *, decoded_pixels: bool = True) -> list[str]:
     """Connect lesion IDs that share an exact copy of either image."""
     parents = {lesion_id: lesion_id for lesion_id in lesions.index}
 
@@ -63,8 +65,14 @@ def duplicate_groups(lesions: pd.DataFrame, data_dir: Path) -> list[str]:
     first_lesion_by_digest = {}
     for lesion_id, clinical, dermoscopic in lesions[["clinical_path", "dermoscopic_path"]].itertuples(name=None):
         for image_path in (clinical, dermoscopic):
-            with (data_dir / image_path).open("rb") as image:
-                digest = hashlib.file_digest(image, "sha256").digest()
+            path = data_dir / image_path
+            if decoded_pixels:
+                with Image.open(path) as source:
+                    image = ImageOps.exif_transpose(source).convert("RGB")
+                    digest = hashlib.sha256(str(image.size).encode() + image.tobytes()).digest()
+            else:
+                with path.open("rb") as source:
+                    digest = hashlib.file_digest(source, "sha256").digest()
             first_lesion = first_lesion_by_digest.setdefault(digest, lesion_id)
             parents[root(lesion_id)] = root(first_lesion)
     return [root(lesion_id) for lesion_id in lesions.index]
@@ -118,6 +126,17 @@ def assign_splits(lesions: pd.DataFrame) -> pd.DataFrame:
     return assignments
 
 
+def merge_pixel_duplicate_groups(assignments: pd.DataFrame, groups: list[str]) -> pd.DataFrame:
+    """Keep the original holdout and reunite newly linked cases."""
+    updated = assignments.assign(group_id=groups)
+    test_groups = updated.loc[updated["split"].eq("test"), "group_id"]
+    holdout = updated["group_id"].isin(test_groups)
+    updated.loc[holdout, "split"] = "test"
+    folds = updated.groupby("group_id")["validation_fold"].transform("min")
+    updated["validation_fold"] = folds.mask(holdout)
+    return updated
+
+
 def filter_mel_nv(assignments: pd.DataFrame) -> pd.DataFrame:
     binary = assignments.loc[assignments["diagnosis_code"].isin(TARGET_BY_DIAGNOSIS)].copy()
     binary["target"] = binary["diagnosis_code"].map(TARGET_BY_DIAGNOSIS)
@@ -139,13 +158,15 @@ def save_manifest(manifest: pd.DataFrame, path: Path) -> None:
                 raise ValueError(f"Frozen manifest differs at {path}. Use a new manifest version for changed assignments.") from None
 
 
-def freeze_splits(data_dir: Path, *, include_full: bool = True) -> pd.DataFrame:
+def freeze_splits(data_dir: Path, *, include_full: bool = True, version: SplitVersion = DEFAULT_SPLIT_VERSION) -> pd.DataFrame:
     lesions = load_lesions(data_dir)
-    lesions["group_id"] = duplicate_groups(lesions, data_dir)
+    lesions["group_id"] = duplicate_groups(lesions, data_dir, decoded_pixels=False)
     assignments = assign_splits(lesions)
-    save_manifest(filter_mel_nv(assignments), data_dir / "splits" / MANIFEST_NAME)
+    if version == "v2":
+        assignments = merge_pixel_duplicate_groups(assignments, duplicate_groups(lesions, data_dir))
+    save_manifest(filter_mel_nv(assignments), data_dir / "splits" / f"milk10k-mel-nv-{version}.csv")
     if include_full:
-        save_manifest(assignments, data_dir / "splits" / FULL_MANIFEST_NAME)
+        save_manifest(assignments, data_dir / "splits" / f"milk10k-{version}.csv")
     return assignments
 
 
@@ -154,13 +175,16 @@ def main() -> None:
     default_dir = Path(__file__).resolve().parents[2] / "data"
     parser.add_argument("--data-dir", type=Path, default=Path(os.environ.get("MILK10K_DATA_DIR", default_dir)))
     parser.add_argument("--include-full", action="store_true", help="Also export the parent split covering all 11 MILK10k diagnoses")
+    parser.add_argument("--version", choices=("v1", "v2"), default=DEFAULT_SPLIT_VERSION)
     args = parser.parse_args()
     data_dir = args.data_dir.expanduser().resolve()
 
-    manifest = filter_mel_nv(freeze_splits(data_dir, include_full=args.include_full))
-    path = data_dir / "splits" / MANIFEST_NAME
+    version = cast(SplitVersion, args.version)
+    manifest = filter_mel_nv(freeze_splits(data_dir, include_full=args.include_full, version=version))
+    path = data_dir / "splits" / f"milk10k-mel-nv-{version}.csv"
     if args.include_full:
-        print(f"Full manifest: {data_dir / 'splits' / FULL_MANIFEST_NAME}")
+        full_path = data_dir / "splits" / f"milk10k-{version}.csv"
+        print(f"Full manifest: {full_path}")
 
     print(f"Manifest: {path}")
     print(pd.crosstab(manifest["diagnosis_code"], manifest["split"], margins=True).to_string())

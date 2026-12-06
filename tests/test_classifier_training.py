@@ -9,11 +9,19 @@ import numpy as np
 import pandas as pd
 import torch
 from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 
+from classifiers.augmentation import encode_development_variants
 from classifiers.catalog import MILK_DIAGNOSES
 from classifiers.dermfm_zero import WEIGHTS_SHA256
 from classifiers.encoders import cached_embeddings
-from classifiers.eval_split.create_splits import FULL_MANIFEST_NAME, GROUND_TRUTH_FILE, METADATA_FILE
+from classifiers.eval_split.create_splits import (
+    FULL_MANIFEST_NAME,
+    GROUND_TRUTH_FILE,
+    METADATA_FILE,
+    duplicate_groups,
+    merge_pixel_duplicate_groups,
+)
 from classifiers.export_padded_crop import PaddedCropTorchModel, export_heads
 from classifiers.model import TASK_LABELS, DermFMClassifier, Task
 from classifiers.score_bands import melanoma_score_band
@@ -48,6 +56,55 @@ class ClassifierTrainingTest(TestCase):
         self.rows["clinical_path"] = "clinical.png"
         self.rows["clinical_sha256"] = sha256(b"test photo").hexdigest()
         self.calibration = calibration_mask(self.rows)
+
+    def test_pixel_duplicates_reunite_even_when_encoded_files_differ(self) -> None:
+        with TemporaryDirectory() as workspace:
+            root = Path(workspace)
+            for name, value in (("clinical_a", 1), ("clinical_b", 2), ("derm_a", 4), ("derm_b", 4)):
+                metadata = PngInfo()
+                metadata.add_text("test", name)
+                Image.new("RGB", (4, 3), (0, 0, value)).save(root / f"{name}.png", pnginfo=metadata)
+            rows = pd.DataFrame(
+                {
+                    "clinical_path": ["clinical_a.png", "clinical_b.png"],
+                    "dermoscopic_path": ["derm_a.png", "derm_b.png"],
+                    "group_id": ["a", "b"],
+                    "split": ["train", "test"],
+                    "validation_fold": pd.array([1, pd.NA], dtype="Int64"),
+                },
+                index=["a", "b"],
+            )
+            self.assertEqual(duplicate_groups(rows, root, decoded_pixels=False), ["a", "b"])
+            groups = duplicate_groups(rows, root)
+            self.assertEqual(len(set(groups)), 1)
+            updated = merge_pixel_duplicate_groups(rows, groups)
+            self.assertEqual(updated["split"].tolist(), ["test", "test"])
+            self.assertTrue(updated["validation_fold"].isna().all())
+
+            rows["split"] = "train"
+            rows["validation_fold"] = pd.array([1, 2], dtype="Int64")
+            updated = merge_pixel_duplicate_groups(rows, groups)
+            self.assertEqual(updated["validation_fold"].tolist(), [1, 1])
+
+    def test_mirroring_replaces_half_the_rotation_views_without_changing_assignments(self) -> None:
+        data = TrainingData(self.rows, self.calibration, {})
+        config = TrainingConfig(Path("data"), "mel_vs_rest", torch.device("cpu"), rotate_training_photos=True, mirror_rotated_photos=True)
+        eligible = self.rows["split"].eq("train") & ~self.calibration
+
+        def fake_encoder(batch, *args, image_settings, **kwargs):
+            name, *mirror = image_settings["augmentation"].split(",")
+            code = {"ROTATE_90": 90, "ROTATE_180": 180, "ROTATE_270": 270}[name]
+            self.assertTrue(eligible.loc[batch.index].all())
+            return np.full((len(batch), 1), -code if mirror else code), {}, True
+
+        with patch("classifiers.augmentation.dermfm_zero.encode_clinical", side_effect=fake_encoder):
+            actual = encode_development_variants(config, data, include_lighting=False)["Rotations"]
+            original_config = TrainingConfig(Path("data"), "mel_vs_rest", torch.device("cpu"), rotate_training_photos=True)
+            control = encode_development_variants(original_config, data, include_lighting=False)["Rotations"]
+
+        self.assertTrue(actual.index.equals(self.rows.index[eligible]))
+        np.testing.assert_array_equal(np.abs(actual.to_numpy()), control.to_numpy())
+        self.assertEqual(np.count_nonzero(actual.to_numpy() < 0), len(actual) // 2)
 
     def test_prepare_data_records_checksums_for_the_dataset_and_clinical_inputs(self) -> None:
         with TemporaryDirectory() as workspace:
