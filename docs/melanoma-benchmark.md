@@ -9,7 +9,8 @@
   Each training photo and its randomly assigned quarter-turn copy each have
   half weight. Calibration and scoring use a single original photo. Use
   the same photos and diagnosis labels from the corrected v2 split for
-  both models.
+  both models. The v2 rotation baseline flagged **89 of 90 melanomas**
+  and raised **237 false alarms among 959 non-melanomas**.
 - Use grouped development folds for fitting and selection. Set each model's
   cutoff on the reserved calibration photos at the highest cutoff that flags
   at least **95% of calibration melanomas**. Lock the cutoffs before examining
