@@ -54,6 +54,9 @@ uv run --locked python preprocessing/preprocess.py
 - [Segmentation](notebooks/segmentation.ipynb) trains the U-Net on ISIC 2017.
 - [Nevus weighting experiment](notebooks/experiments/01_nevus_weighting.ipynb)
   tests whether giving moles more weight reduces melanoma false alarms.
+- [Score blending experiment](notebooks/experiments/02_score_blending.ipynb)
+  compares the two full-photo melanoma scores under the
+  [melanoma benchmark protocol](docs/melanoma-benchmark.md).
 - [Padded-crop Grad-CAM](notebooks/explain_padded_crop.ipynb) visualizes what
   influenced a prediction. [Legacy Grad-CAM](notebooks/explain_classification.ipynb)
   explains the earlier classifier.

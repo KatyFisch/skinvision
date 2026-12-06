@@ -86,6 +86,8 @@ macro F1, per-class recall with counts, and a confusion matrix.
 
 The [experiment record](docs/classifier-experiments.md) covers the models
 retired from training, their results, and why the current recipes were selected.
+Use the [melanoma benchmark protocol](docs/melanoma-benchmark.md) for paired
+comparisons and the reserved external phone cohort.
 
 ## 3. Test the phone-photo workflow with curated examples
 
