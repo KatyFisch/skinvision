@@ -63,6 +63,8 @@ uv run --locked python preprocessing/preprocess.py
   tests whether rotated training photos improve non-melanoma diagnoses.
 - [Binary mirroring experiment](notebooks/experiments/05_mirrored_rotations.ipynb)
   compares rotations with mirrored rotations on the corrected split.
+- [Four-view scoring experiment](notebooks/experiments/06_four_view_scoring.ipynb)
+  tests averaging the binary model's scores across four orientations.
 - [Padded-crop Grad-CAM](notebooks/explain_padded_crop.ipynb) visualizes what
   influenced a prediction. [Legacy Grad-CAM](notebooks/explain_classification.ipynb)
   explains the earlier classifier.
