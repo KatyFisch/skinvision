@@ -18,9 +18,10 @@
 - Report the paired changes, including melanomas gained and lost, false
   alarms added and avoided, and coverage changes. Report 95% paired bootstrap
   intervals for rate differences using the frozen duplicate groups as the
-  resampling units. A count-based win with a false-alarm interval spanning
-  zero is inconclusive. The benchmark has been examined repeatedly and has
-  no patient IDs, so these comparisons remain exploratory.
+  resampling units. Mark the interval unavailable when there are no observed
+  changes for that measure. A count-based win with a false-alarm interval
+  spanning zero is inconclusive. The benchmark has been examined repeatedly
+  and has no patient IDs, so these comparisons remain exploratory.
 
 The score-blending experiment fixes one model before evaluation: a logistic
 regression (C = 1) on the standardized logits of the binary and 11-class

@@ -56,6 +56,9 @@ def paired_rate_intervals(cases: pd.DataFrame, *, repetitions: int = 5000, seed:
         return np.divide(100.0 * numerators, denominators, out=np.full(numerators.shape, np.nan), where=denominators > 0)
 
     bounds = np.nanpercentile(changes(replicates), [2.5, 97.5], axis=0)
+    observed_changes = [alarm_change[melanoma].ne(0).any(), alarm_change[~melanoma].ne(0).any(), missing_change.ne(0).any()]
+    # Resampling identical paired decisions cannot estimate unseen disagreements.
+    bounds[:, ~np.asarray(observed_changes)] = np.nan
     return pd.DataFrame(
         {"Change (pp)": changes(observed), "95% CI lower": bounds[0], "95% CI upper": bounds[1]},
         index=["Melanoma sensitivity", "Non-melanoma false-alarm rate", "No-result rate"],
