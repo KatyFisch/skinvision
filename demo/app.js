@@ -61,11 +61,13 @@ const choose = document.getElementById('choose');
 const preview = /** @type {HTMLCanvasElement} */ (document.getElementById('preview'));
 const context = preview.getContext('2d', { alpha: false });
 const cropFrame = document.getElementById('crop-frame');
+const analysisOverlay = document.getElementById('analysis-overlay');
 const heatmapOverlay = /** @type {HTMLImageElement} */ (document.getElementById('heatmap-overlay'));
 const heatmapControls = document.getElementById('heatmap-controls');
 const heatmapToggle = document.getElementById('heatmap-toggle');
 const heatmapNote = document.getElementById('heatmap-note');
 const lesionPath = document.getElementById('lesion-path');
+const lesionStrokes = document.getElementById('lesion-strokes');
 const maskScanLine = document.getElementById('mask-scan-line');
 const cropControls = document.getElementById('crop-controls');
 const cropZoom = /** @type {HTMLInputElement} */ (document.getElementById('crop-zoom'));
@@ -84,6 +86,7 @@ const resultDone = document.getElementById('result-done');
 const resultLabel = document.getElementById('result-label');
 const resultDescription = document.getElementById('result-description');
 const resultSummary = document.getElementById('result-summary');
+const analyzedCropNote = document.getElementById('analyzed-crop-note');
 const modelStatusMessages = document.querySelectorAll('[data-model-status]');
 const modelHints = {
   loading: 'The model is starting',
@@ -98,6 +101,7 @@ let photo;
 let selectedSample;
 let selection = 0;
 let crop;
+let analyzedCrop;
 let drag;
 let request;
 let heatmapUrl;
@@ -147,7 +151,6 @@ function showResult(state) {
 function setHeatmapVisible(visible) {
   heatmapToggle.setAttribute('aria-pressed', String(visible));
   heatmapOverlay.hidden = !visible;
-  cropFrame.classList.toggle('has-heatmap', visible);
 }
 
 heatmapToggle.addEventListener('click', () => setHeatmapVisible(heatmapOverlay.hidden));
@@ -203,6 +206,9 @@ function showPrediction(data) {
 
 function clearAnalysisPreview() {
   cropFrame.classList.remove('is-segmenting', 'has-outline');
+  analyzedCrop = undefined;
+  analysisOverlay.removeAttribute('style');
+  analyzedCropNote.hidden = true;
   lesionPath.removeAttribute('d');
   setHeatmapVisible(false);
   heatmapControls.hidden = true;
@@ -233,11 +239,11 @@ function showPhoto(image, filename = '', sample) {
   emptyPhoto.hidden = Boolean(image);
   fileRow.hidden = !image;
   fileName.textContent = filename;
+  clearAnalysis();
   if (image) {
     resetCrop();
   } else {
     context.clearRect(0, 0, preview.width, preview.height);
-    clearAnalysis();
   }
 }
 
@@ -289,6 +295,19 @@ function drawCrop() {
   context.clearRect(0, 0, preview.width, preview.height);
   context.imageSmoothingQuality = 'high';
   context.drawImage(photo, crop.x - halfWidth, crop.y - halfHeight, crop.width, crop.height, 0, 0, preview.width, preview.height);
+
+  if (analyzedCrop) {
+    // Map the analyzed crop into the current preview.
+    const zoom = analyzedCrop.width / crop.width;
+    const left = (analyzedCrop.x - crop.x) / crop.width + (1 - zoom) / 2;
+    const top = (analyzedCrop.y - crop.y) / crop.height + (1 - zoom) / 2;
+    const size = `${zoom * 100}%`;
+    analysisOverlay.style.left = `${left * 100}%`;
+    analysisOverlay.style.top = `${top * 100}%`;
+    analysisOverlay.style.width = size;
+    analysisOverlay.style.height = size;
+    analyzedCropNote.hidden = zoom === 1 && left === 0 && top === 0;
+  }
 }
 
 function refreshCrop() {
@@ -296,7 +315,6 @@ function refreshCrop() {
   cropZoomValue.textContent = zoom;
   cropZoom.setAttribute('aria-valuetext', zoom);
   drawCrop();
-  clearAnalysis();
 }
 
 function resetCrop() {
@@ -306,12 +324,9 @@ function resetCrop() {
 }
 
 function panCrop(x, y) {
-  const previousX = crop.x;
-  const previousY = crop.y;
   crop.x += x * crop.width;
   crop.y += y * crop.height;
   drawCrop();
-  if (crop.x !== previousX || crop.y !== previousY) clearAnalysis();
 }
 
 function endDrag() {
@@ -462,7 +477,7 @@ async function revealOutline(path, pending, scanFinished) {
   if (!path) return;
   lesionPath.setAttribute('d', path);
   cropFrame.classList.add('has-outline');
-  await finishAnimations(lesionPath);
+  await finishAnimations(lesionStrokes);
 }
 
 analyze.addEventListener('click', async () => {
@@ -471,6 +486,7 @@ analyze.addEventListener('click', async () => {
   request = pending;
   showError();
   clearAnalysisPreview();
+  analyzedCrop = { ...crop };
   cropFrame.classList.add('is-segmenting');
   showResult('segmenting');
   const scanFinished = finishAnimations(maskScanLine);

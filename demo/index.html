@@ -43,17 +43,18 @@
           </div>
           <div class="crop-frame" id="crop-frame" hidden>
             <canvas id="preview" width="600" height="450" tabindex="0" role="img" aria-label="600 by 450 crop preview" aria-describedby="crop-help"></canvas>
-            <img class="heatmap-overlay" id="heatmap-overlay" alt="" aria-hidden="true" hidden>
-            <svg class="lesion-outline" viewBox="0 0 600 450" aria-hidden="true">
-              <defs>
-                <linearGradient id="lesion-gradient" x1="0%" y1="28%" x2="100%" y2="72%">
-                  <stop offset="0%"/>
-                  <stop offset="48%"/>
-                  <stop offset="100%"/>
-                </linearGradient>
-              </defs>
-              <path id="lesion-path" pathLength="1" fill="none" stroke="url(#lesion-gradient)" vector-effect="non-scaling-stroke"/>
-            </svg>
+            <div class="analysis-overlay" id="analysis-overlay" aria-hidden="true">
+              <img class="heatmap-overlay" id="heatmap-overlay" alt="" hidden>
+              <svg class="lesion-outline" viewBox="0 0 600 450">
+                <defs>
+                  <path id="lesion-path" pathLength="1" vector-effect="non-scaling-stroke"/>
+                </defs>
+                <g id="lesion-strokes" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                  <use href="#lesion-path" stroke="#000" stroke-width="3.5"/>
+                  <use href="#lesion-path" stroke="#fff" stroke-width="2"/>
+                </g>
+              </svg>
+            </div>
             <div class="crop-grid" aria-hidden="true"></div>
             <div class="mask-scan" aria-hidden="true"><div class="mask-scan-line" id="mask-scan-line"></div></div>
           </div>
@@ -108,6 +109,7 @@
               <p class="result-label" id="result-label"></p>
               <p class="result-note" id="result-description" hidden></p>
               <p class="result-note" id="result-summary" hidden></p>
+              <p class="result-note" id="analyzed-crop-note" hidden>From the last analyzed crop.</p>
             </div>
           </div>
         </section>
