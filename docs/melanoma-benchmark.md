@@ -2,9 +2,13 @@
 
 ## What counts as an improvement
 
-- Compare the candidate with the unweighted full-photo melanoma-vs-rest model
-  (frozen DermFM-Zero features, logistic heads with C = 0.01). Use the same
-  photos and diagnosis labels for both.
+- Compare the candidate with the full-photo **melanoma-vs-rest rotation
+  baseline** from [experiment 03](../notebooks/experiments/03_photo_augmentation.ipynb).
+  It uses frozen DermFM-Zero features and logistic heads with C = 0.01.
+  Each training photo and its randomly assigned quarter-turn copy each have
+  half weight. Calibration and scoring use a single original photo. The
+  recorded MILK10k result is **90 of 90 melanomas flagged and 232 of 958
+  false alarms**. Use the same photos and diagnosis labels for both models.
 - Use grouped development folds for fitting and selection. Set each model's
   cutoff on the reserved calibration photos at the highest cutoff that flags
   at least **95% of calibration melanomas**. Lock the cutoffs before examining
@@ -23,12 +27,15 @@
   spanning zero is inconclusive. The benchmark has been examined repeatedly
   and has no patient IDs, so these comparisons remain exploratory.
 
-The score-blending experiment fixes one model before evaluation: a logistic
+Experiments 01–03 used the originals-only binary model as their reference.
+The [training notebook](../notebooks/train_app_classifiers.ipynb) reproduces
+and saves the new binary baseline by default.
+
+The score-blending experiment fixed one model before evaluation: a logistic
 regression (C = 1) on the standardized logits of the binary and 11-class
-melanoma scores. Fit it on out-of-fold predictions from the existing three
-development folds. The full-photo base encoders and head recipes are the same
-ones used for the current unweighted binary and direct 11-class classifiers.
-Keep the reserved calibration set and the benchmark out of the blend fit.
+melanoma scores. It fit out-of-fold predictions from the existing three
+development folds using the originals-only binary and direct 11-class
+recipes. Calibration and benchmark photos stayed out of the blend fit.
 
 ## External phone cohort
 

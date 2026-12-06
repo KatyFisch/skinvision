@@ -25,6 +25,9 @@ uv run --locked jupyter lab --LabApp.extension_manager=readonly notebooks/train_
 
 Set `TASK` to `mel_vs_rest` for melanoma vs. all other MILK10k diagnoses,
 `direct_11` for individual diagnoses, or `padded_crop` for melanoma vs. nevus.
+The default melanoma-vs-rest recipe trains on originals plus one rotated copy
+per eligible photo, with equal weight per lesion. Set `ROTATE_TRAINING_PHOTOS`
+to `False` to reproduce the originals-only binary recipe.
 The notebook also exposes the data and output paths, device, batch
 size, calibration settings, and logistic regression regularization. Run it once
 per task. Clear notebook outputs before committing.
@@ -49,8 +52,9 @@ Each saved directory contains `heads.joblib`, `metrics.json`, calibration and
 holdout predictions, and `run_manifest.json`. Training writes the manifest
 automatically. It records the code revision and working-tree status, dataset
 and image checksums, the exact lesions used to fit each ensemble member,
-calibration and holdout assignments, component versions, and checksums for the
-saved weights and reports. Embedding cache entries are keyed by image content and
+calibration and holdout assignments, augmentation settings when enabled,
+component versions, and checksums for the saved weights and reports.
+Embedding cache entries are keyed by image content and
 feature extraction settings. The first run with this cache format rebuilds the
 embeddings.
 

@@ -123,6 +123,30 @@ class ClassifierTrainingTest(TestCase):
             self.assertEqual(set(training["validation_fold"]), {1, 2, 3} - {fold})
             self.assertFalse(calibration.loc[seen].any())
 
+    def test_rotation_training_pairs_each_eligible_original_with_half_weight_views(self) -> None:
+        rows = self.rows
+        eligible = rows["split"].eq("train") & ~self.calibration
+        features = np.arange(len(rows), dtype=float)[:, None]
+        rotations = pd.DataFrame(features[eligible] + len(rows), index=rows.index[eligible])
+        config = TrainingConfig(Path("data"), "mel_vs_rest", torch.device("cpu"), rotate_training_photos=True)
+        data = TrainingData(rows, self.calibration, {})
+
+        with (
+            patch("classifiers.train.encode_development_variants", return_value={"Rotations": rotations}) as encode,
+            patch("classifiers.train.fit_frozen_head", wraps=fit_frozen_head) as fit,
+        ):
+            model = fit_model(config, data, features)
+
+        encode.assert_called_once_with(config, data, include_lighting=False)
+        for fold, call in enumerate(fit.call_args_list, start=1):
+            train_features, targets, _ = call.args
+            seen = rows.index[eligible & rows["validation_fold"].ne(fold)]
+            expected_features = np.concatenate((features[seen], rotations.loc[seen].to_numpy()))
+            np.testing.assert_array_equal(train_features, expected_features)
+            np.testing.assert_array_equal(targets, np.tile(rows.loc[seen, "diagnosis_code"].eq("MEL"), 2))
+            np.testing.assert_array_equal(call.kwargs["sample_weight"], np.full(len(seen) * 2, 0.5))
+            self.assertEqual(model.training_rows_per_member[fold], len(seen) * 2)
+
     def test_tasks_save_and_reload_with_the_same_decision_rule(self) -> None:
         with TemporaryDirectory() as workspace:
             root = Path(workspace)

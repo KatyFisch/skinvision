@@ -71,6 +71,8 @@ uv run --locked --env-file .env jupyter lab --LabApp.extension_manager=readonly 
 
 Set `TASK` to `mel_vs_rest` for melanoma vs. all other MILK10k diagnoses,
 `direct_11` for individual diagnoses, or `padded_crop` for melanoma vs. nevus.
+The default melanoma-vs-rest run uses the
+[rotation baseline](docs/melanoma-benchmark.md).
 For `padded_crop`, set `SEGMENTATION_MODEL` to
 `repo_root / "data/checkpoints/demo-checkpoints-v1/unet_segmentation_full.pth"`
 to reuse the demo’s U-Net.

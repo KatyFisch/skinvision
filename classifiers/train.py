@@ -28,6 +28,7 @@ from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 
 from classifiers import dermfm_zero
+from classifiers.augmentation import AUGMENTATION_SEED, AUGMENTATION_VERSION, ROTATION_VIEW_WEIGHT, ROTATIONS, encode_development_variants
 from classifiers.catalog import MILK_DIAGNOSES, load_catalog
 from classifiers.eval_split.create_splits import FULL_MANIFEST_NAME, GROUND_TRUTH_FILE, METADATA_FILE, freeze_splits
 from classifiers.lesion_crop import PADDED_CROP_SETTINGS, crop_with_skin_margin, frame_photo
@@ -70,12 +71,15 @@ class TrainingConfig:
     calibration_seed: int = 42
     sensitivity_target: float = 0.95
     regularization_c: float = 1.0
+    rotate_training_photos: bool = False
 
     def __post_init__(self) -> None:
         if self.task not in TASK_LABELS:
             raise ValueError(f"Unknown training task: {self.task}")
         if self.task == "padded_crop" and (self.segmentation_model is None or not self.segmentation_model.expanduser().is_file()):
             raise ValueError("Padded-crop training requires a U-Net checkpoint file")
+        if self.rotate_training_photos and self.task != "mel_vs_rest":
+            raise ValueError("Rotation augmentation is available for melanoma-vs-rest training")
         if self.batch_size < 1 or not math.isfinite(self.regularization_c) or self.regularization_c <= 0:
             raise ValueError("Batch size and regularization C must be positive")
         if not 0 < self.calibration_fraction < 1 or not 0 < self.sensitivity_target <= 1:
@@ -192,8 +196,11 @@ def extract_features(config: TrainingConfig, data: TrainingData) -> tuple[np.nda
     return features, provenance
 
 
-def fit_frozen_head(features: np.ndarray, targets: np.ndarray, regularization_c: float) -> Pipeline:
-    return make_pipeline(StandardScaler(), LogisticRegression(C=regularization_c, max_iter=2000)).fit(features, targets)
+def fit_frozen_head(
+    features: np.ndarray, targets: np.ndarray, regularization_c: float, *, sample_weight: np.ndarray | None = None
+) -> Pipeline:
+    pipeline = make_pipeline(StandardScaler(), LogisticRegression(C=regularization_c, max_iter=2000))
+    return pipeline.fit(features, targets, logisticregression__sample_weight=sample_weight)
 
 
 def member_training_mask(data: TrainingData, fold: int) -> pd.Series:
@@ -207,14 +214,21 @@ def fit_model(config: TrainingConfig, data: TrainingData, features: np.ndarray) 
     binary = len(labels) == 2
     targets = diagnosis == "MEL" if binary else diagnosis
     expected_classes = (False, True) if binary else labels
+    rotated = encode_development_variants(config, data, include_lighting=False)["Rotations"] if config.rotate_training_photos else None
     heads, counts = [], {}
     with threadpool_limits(limits=4):
         for fold in FOLDS:
             train = member_training_mask(data, fold).to_numpy(dtype=bool)
             if tuple(np.unique(targets[train])) != expected_classes:
                 raise ValueError(f"Training outside fold {fold} is missing a class")
-            heads.append(fit_frozen_head(features[train], targets[train], config.regularization_c))
-            counts[fold] = int(train.sum())
+            train_features, train_targets = features[train], targets[train]
+            weight = None
+            if rotated is not None:
+                train_features = np.concatenate((train_features, rotated.loc[data.rows.index[train]].to_numpy()))
+                train_targets = np.tile(train_targets, 2)
+                weight = np.full(len(train_targets), ROTATION_VIEW_WEIGHT)
+            heads.append(fit_frozen_head(train_features, train_targets, config.regularization_c, sample_weight=weight))
+            counts[fold] = len(train_targets)
 
         calibration_melanomas = (diagnosis == "MEL") & data.calibration.to_numpy(dtype=bool)
         scores = ensemble_probabilities(heads, features[calibration_melanomas])[:, labels.index("MEL")]
@@ -297,6 +311,15 @@ def save_model(
         **data.provenance,
         **provenance,
     }
+    if config.rotate_training_photos:
+        run_metadata["photo_augmentation"] = {
+            "version": AUGMENTATION_VERSION,
+            "seed": AUGMENTATION_SEED,
+            "rotations": [rotation.name for rotation in ROTATIONS],
+            "variants_per_lesion": 1,
+            "original_weight": ROTATION_VIEW_WEIGHT,
+            "variant_weight": ROTATION_VIEW_WEIGHT,
+        }
     with TemporaryDirectory(dir=output_root) as temp:
         staging = Path(temp) / "model"
         staging.mkdir()
