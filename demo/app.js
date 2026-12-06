@@ -1,18 +1,16 @@
-const melanomaOutcomes = { below: 'low', low: 'moderate', moderate: 'moderate', high: 'high' };
+const melanomaOutcomes = { below: 'below', low: 'uncertain', moderate: 'uncertain', high: 'high' };
 
-const biopsyNote = 'Only a biopsy can give conclusive results.';
-const riskResults = {
+const melanomaResults = {
   high: {
-    title: 'high risk',
-    description: `The lesion exhibits typical characteristics of melanoma. However some moles can mimic these, too. ${biopsyNote}`,
+    title: 'High melanoma score',
+    description: 'Other types of lesions can also receive a high score.',
   },
-  moderate: {
-    title: 'moderate risk',
-    description: `The lesion is not a typical melanoma but exhibits some of the risk markers of melanoma. ${biopsyNote}`,
+  uncertain: {
+    title: 'Uncertain',
   },
-  low: {
-    title: 'low risk',
-    description: 'The lesion does not exhibit any of the characteristics of melanoma. However, only a biopsy can give conclusive results.',
+  below: {
+    title: 'Below the melanoma flag threshold',
+    description: 'Melanoma is still possible at this score.',
   },
 };
 
@@ -162,11 +160,11 @@ function predictionCopy(data) {
   const diagnosis = data.research_prediction;
   if (data.route === 'MEL_OR_NV' && Object.hasOwn(melanomaOutcomes, data.melanoma_score_band)) {
     const outcome = melanomaOutcomes[data.melanoma_score_band];
-    return { ...riskResults[outcome], outcome };
+    return { ...melanomaResults[outcome], outcome };
   }
   if (data.route === 'OTHER' && Object.hasOwn(diagnoses, diagnosis)) {
     const { label, summary } = diagnoses[diagnosis];
-    return { title: 'low risk for melanoma', description: `There are indicators for ${label}.`, summary, outcome: 'low' };
+    return { title: 'Possible diagnosis', description: `The model suggests ${label}.`, summary };
   }
   return { title: 'Result unavailable', description: 'Try analyzing the photo again.' };
 }
@@ -193,7 +191,7 @@ function showPrediction(data) {
     heatmapNote.textContent = 'No visible heatmap signal inside the lesion outline';
     heatmapNote.hidden = false;
   }
-  const { title, description, summary, outcome } = predictionCopy(data);
+  const { title, description = '', summary, outcome } = predictionCopy(data);
   resultDone.dataset.outcome = outcome ?? '';
   resultLabel.textContent = title;
   resultDescription.textContent = description;
