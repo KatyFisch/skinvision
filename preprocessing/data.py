@@ -1,3 +1,5 @@
+import random
+
 import numpy as np
 import torch
 
@@ -6,9 +8,6 @@ from torch.utils.data import Dataset, DataLoader
 from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-
-import albumentations as A
-import random
 
 
 class BinClassificationDataset(Dataset):
@@ -48,7 +47,15 @@ class BinClassificationDataset(Dataset):
 
 
 class ISICDataset(Dataset):
-    def __init__(self, df, image_size=(512, 384), transforms=None, mult_trans_n=10):
+    """Segmentation dataset with optional online augmentation.
+
+    `transforms` is a single albumentations pipeline (e.g. `A.Compose`) whose
+    transforms have probabilities and random parameters. It is applied anew
+    every time an image is loaded, so each epoch sees a different random
+    variant of every training image. The dataset length is the number of images.
+    """
+
+    def __init__(self, df, image_size=(512, 384), transforms=None):
 
         self.df = df.reset_index(drop=True)
         self.image_size = image_size
@@ -57,45 +64,25 @@ class ISICDataset(Dataset):
         self.mean = np.array([0.485, 0.456, 0.406])
         self.std = np.array([0.229, 0.224, 0.225])
 
-        # Augmentation
+        # Augmentation (None for validation and test)
         self.transforms = transforms
-        if self.transforms is None:
-            self.transforms_0 = 1
-            self.transforms_1 = 0
-            self.transforms_more = 0
-        else:
-            self.transforms_0 = [c for c in transforms if len(c) == 0]
-            self.transforms_1 = [c for c in transforms if len(c) == 1]
-            self.transforms_more = [c for c in transforms if len(c) > 1]
-        self.mult_trans_n = mult_trans_n
 
     def __len__(self):
-        if self.transforms is None:
-            return len(self.df)
-        return len(self.df) * (len(self.transforms_0) + len(self.transforms_1) + self.mult_trans_n)
+        return len(self.df)
 
     def __getitem__(self, idx):
-        len_transforms = len(self.transforms_0) + len(self.transforms_1) + self.mult_trans_n
-        image_idx = idx // len_transforms
-        combination_idx = idx % len_transforms
 
-        row = self.df.iloc[image_idx]
+        row = self.df.iloc[idx]
 
         # Load image and mask
         image = Image.open(DATA_DIR / row["path"]).convert("RGB")
         mask = Image.open(DATA_DIR / row["path_segmentation"]).convert("L")
 
-        # Augmentation
+        # Augmentation: a new random draw on every call
         if self.transforms is not None:
-            rng = random.Random(image_idx)
-            transforms = self.transforms_0 + self.transforms_1 + rng.sample(self.transforms_more, k=self.mult_trans_n)
-            selected_transforms = transforms[combination_idx]
-
-            transform = A.Compose(list(selected_transforms))
-
             image = np.array(image)
             mask = np.array(mask)
-            augmented = transform(image=image, mask=mask)
+            augmented = self.transforms(image=image, mask=mask)
             image = Image.fromarray(augmented["image"])
             mask = Image.fromarray(augmented["mask"])
 
@@ -121,19 +108,66 @@ class ISICDataset(Dataset):
         return image, mask
 
 
-def create_dataloaders(
-    df_train, df_val, df_test, batch_size=8, image_size=(512, 384), num_workers=0, train_transforms=None, mult_trans_n=10
-):
+def seed_augmentation(transforms, seed):
+    """Seed an albumentations pipeline reproducibly.
 
-    train_dataset = ISICDataset(df_train, image_size, transforms=train_transforms, mult_trans_n=10)
+    Use this instead of `A.Compose(..., seed=...)`. In albumentations 2.0.8 the
+    `seed` argument gives every transform its own generator started from the
+    same seed, so all transforms make identical random draws (e.g. horizontal
+    and vertical flip always happen together). Here all transforms share one
+    random stream, so their draws are independent.
+    """
+    transforms.set_random_state(np.random.default_rng(seed), random.Random(seed))
+
+
+def seed_worker(worker_id):
+    """Give every DataLoader worker its own random seed.
+
+    Each worker receives a copy of the dataset, including the augmentation
+    pipeline and its random generator. Without reseeding, all workers would
+    draw the same augmentations. PyTorch gives each worker a distinct seed
+    derived from the main process's torch seed, so runs stay reproducible.
+    """
+    worker_info = torch.utils.data.get_worker_info()
+    seed = worker_info.seed % 2**32
+
+    random.seed(seed)
+    np.random.seed(seed)
+
+    transforms = getattr(worker_info.dataset, "transforms", None)
+    if transforms is not None:
+        seed_augmentation(transforms, seed)
+
+
+def create_dataloaders(
+    df_train, df_val, df_test, batch_size=8, image_size=(512, 384), num_workers=0, train_transforms=None, pin_memory=False
+):
+    """Create the train, validation and test loaders.
+
+    num_workers: background processes that load and augment batches while the
+        GPU trains (0 = load in the main process).
+    pin_memory: put batches in page-locked memory for faster copies to the GPU.
+    """
+
+    train_dataset = ISICDataset(df_train, image_size, transforms=train_transforms)
     val_dataset = ISICDataset(df_val, image_size)
     test_dataset = ISICDataset(df_test, image_size)
 
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=num_workers)
+    loader_options = dict(
+        batch_size=batch_size,
+        num_workers=num_workers,
+        pin_memory=pin_memory,
+        worker_init_fn=seed_worker if num_workers > 0 else None,
+        # Keep the workers alive between epochs; starting processes is slow on Windows
+        persistent_workers=num_workers > 0,
+    )
 
-    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers)
+    train_loader = DataLoader(train_dataset, shuffle=True, **loader_options)
 
-    test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers)
+    val_loader = DataLoader(val_dataset, shuffle=False, **loader_options)
+
+    # The test set is used once, so its workers need not stay alive
+    test_loader = DataLoader(test_dataset, shuffle=False, **{**loader_options, "persistent_workers": False})
 
     return train_loader, val_loader, test_loader
 
