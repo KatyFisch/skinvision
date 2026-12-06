@@ -78,8 +78,8 @@ class TrainingConfig:
             raise ValueError(f"Unknown training task: {self.task}")
         if self.task == "padded_crop" and (self.segmentation_model is None or not self.segmentation_model.expanduser().is_file()):
             raise ValueError("Padded-crop training requires a U-Net checkpoint file")
-        if self.rotate_training_photos and self.task != "mel_vs_rest":
-            raise ValueError("Rotation augmentation is available for melanoma-vs-rest training")
+        if self.rotate_training_photos and self.task == "padded_crop":
+            raise ValueError("Rotation augmentation requires a full-photo training task")
         if self.batch_size < 1 or not math.isfinite(self.regularization_c) or self.regularization_c <= 0:
             raise ValueError("Batch size and regularization C must be positive")
         if not 0 < self.calibration_fraction < 1 or not 0 < self.sensitivity_target <= 1:

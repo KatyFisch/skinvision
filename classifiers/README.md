@@ -28,6 +28,8 @@ Set `TASK` to `mel_vs_rest` for melanoma vs. all other MILK10k diagnoses,
 The default melanoma-vs-rest recipe trains on originals plus one rotated copy
 per eligible photo, with equal weight per lesion. Set `ROTATE_TRAINING_PHOTOS`
 to `False` to reproduce the originals-only binary recipe.
+For `direct_11`, set it to `True` to reproduce the
+[11-class rotation experiment](../notebooks/experiments/04_multiclass_rotation.ipynb).
 The notebook also exposes the data and output paths, device, batch
 size, calibration settings, and logistic regression regularization. Run it once
 per task. Clear notebook outputs before committing.

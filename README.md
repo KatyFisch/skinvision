@@ -59,6 +59,8 @@ uv run --locked python preprocessing/preprocess.py
   [melanoma benchmark protocol](docs/melanoma-benchmark.md).
 - [Training photo augmentation](notebooks/experiments/03_photo_augmentation.ipynb)
   compares adding rotations or mild lighting changes to the original photos.
+- [11-class rotation experiment](notebooks/experiments/04_multiclass_rotation.ipynb)
+  tests whether rotated training photos improve non-melanoma diagnoses.
 - [Padded-crop Grad-CAM](notebooks/explain_padded_crop.ipynb) visualizes what
   influenced a prediction. [Legacy Grad-CAM](notebooks/explain_classification.ipynb)
   explains the earlier classifier.
