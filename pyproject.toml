@@ -15,6 +15,7 @@ dependencies = [
     "matplotlib>=3.11.2",
     "numpy>=2.5.5",
     "opencv-python>=5.1.0.95",
+    "optuna>=5.1.0",
     "pandas>=3.1.1",
     "pillow>=13.0.0",
     "pyarrow>=26.0.1",

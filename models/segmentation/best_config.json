@@ -1,0 +1,29 @@
+{
+  "config": {
+    "architecture": "Unet",
+    "encoder": "resnet34",
+    "encoder_weights": "imagenet",
+    "decoder_attention": "scse",
+    "image_size": [
+      512,
+      384
+    ],
+    "batch_size": 8,
+    "learning_rate": 0.0001,
+    "weight_decay": 0.01,
+    "epochs": 50,
+    "early_stopping_patience": 8,
+    "freeze_encoder_epochs": 3,
+    "lr_factor": 0.5,
+    "lr_patience": 2,
+    "min_lr": 1e-06,
+    "num_workers": 4,
+    "mixed_precision": true,
+    "random_seed": 42,
+    "split_seed": 42,
+    "deterministic": true
+  },
+  "info": {
+    "source": "Hand-tuned baseline from before the hyperparameter search; tune.py replaces this file with its winner."
+  }
+}

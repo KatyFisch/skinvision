@@ -51,7 +51,9 @@ uv run --locked python preprocessing/preprocess.py
 ## Notebooks and training
 
 - [Data audit](notebooks/01_data_audit.ipynb) checks labels, paired photos, and duplicates.
-- [Segmentation](notebooks/segmentation.ipynb) trains the U-Net on ISIC 2017.
+- [Segmentation](notebooks/segmentation.ipynb) trains the U-Net on ISIC 2017 with
+  the config chosen by the hyperparameter search
+  (`uv run python -m skinvision.segmentation.tune`); the notebook explains both.
 - [Padded-crop Grad-CAM](notebooks/explain_padded_crop.ipynb) visualizes what
   influenced a prediction. [Legacy Grad-CAM](notebooks/explain_classification.ipynb)
   explains the earlier classifier.
