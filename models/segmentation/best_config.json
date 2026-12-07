@@ -19,11 +19,25 @@
     "min_lr": 1e-06,
     "num_workers": 4,
     "mixed_precision": true,
-    "random_seed": 42,
+    "random_seed": 3,
     "split_seed": 42,
     "deterministic": true
   },
   "info": {
-    "source": "Hand-tuned baseline from before the hyperparameter search; tune.py replaces this file with its winner."
+    "study": "search-v1",
+    "stage1_trial": 0,
+    "stage1_val_loss": 0.1574135892589887,
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "mean_val_loss": 0.1607945332924525,
+    "std_val_loss": 0.0027659645178426382,
+    "expected_val_loss": 0.16096543689568837,
+    "expected_best_epoch": 29,
+    "run": "search-v1/confirm/trial000-seed3",
+    "max_images": null,
+    "created": "2026-12-07T05:55:39"
   }
 }

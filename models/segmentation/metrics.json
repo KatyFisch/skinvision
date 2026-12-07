@@ -1,8 +1,8 @@
 {
   "best_epoch": 29,
-  "best_val_loss": 0.1574135892589887,
-  "best_val_dice": 0.9176061415672302,
-  "best_val_iou": 0.8556721496582032,
+  "best_val_loss": 0.16096543689568837,
+  "best_val_dice": 0.9168699947992961,
+  "best_val_iou": 0.8541668566068014,
   "epochs_trained": 37,
-  "minutes": 22.948736095428465
+  "minutes": 17.463519112269083
 }

@@ -19,7 +19,7 @@
     "min_lr": 1e-06,
     "num_workers": 4,
     "mixed_precision": true,
-    "random_seed": 42,
+    "random_seed": 3,
     "split_seed": 42,
     "deterministic": true
   }
