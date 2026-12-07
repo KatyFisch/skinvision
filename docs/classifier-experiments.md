@@ -69,6 +69,38 @@ specificity gain at matched sensitivity, but its locked cutoff missed the target
 The matched comparison uses holdout labels to pick cutoffs retrospectively.
 A clear advantage over the original image would require more evidence.
 
+### Re-check with the tuned U-Net
+
+The demo now segments with the tuned ResNet-34 U-Net from the
+[segmentation notebook](../notebooks/segmentation.ipynb) instead of the bundled
+ResNet-18 U-Net. We re-scored the checked-in padded-crop heads on the v1
+calibration and holdout lesions with crops from both U-Nets. The heads and the
+locked cutoff were unchanged. With the bundled U-Net, the run reproduced the 21
+empty MEL/NV holdout masks and 87 of 90 flagged melanomas. It cleared 19 rather
+than 21 of 149 nevi.
+
+| Holdout, locked cutoff | Bundled ResNet-18 U-Net | Tuned U-Net |
+| --- | ---: | ---: |
+| Empty masks, all 1,048 lesions | 182 | 12 |
+| MEL flagged | 87/90 | 87/90 |
+| NV cleared | 19/149 | 23/149 |
+| MEL-vs-NV AUROC | 0.800 | 0.810 |
+| Demo pipeline: MEL flagged | 87/90 | 87/90 |
+| Demo pipeline: false alarms | 687/958 | 640/958 |
+
+The demo pipeline row includes the router: a lesion goes to the padded-crop
+model if the router sends it there or its mask is empty. Most of the drop in
+false alarms comes from empty masks. The bundled U-Net found nothing in 116 of
+504 holdout BCCs. With its masks, 47 lesions reached the melanoma model only
+because their mask was empty; with the tuned U-Net, 2 did. One melanoma
+switched to flagged and another to missed, so the count stayed at 87.
+
+The locked cutoff still flagged 70 of 72 calibration melanomas with the new
+crops, so we kept it. Refitting it on those 72 melanomas raised it and flagged
+84 of 90 on holdout. The differences are small and come from one reused
+holdout. Scores and scripts are in
+`data/experiments/segmentation/classifier-mask-recheck/`.
+
 ## Clinical photos across all 11 diagnoses
 
 The 1,048-lesion local holdout included 90 melanomas and 958 other diagnoses.

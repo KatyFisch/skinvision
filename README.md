@@ -34,6 +34,14 @@ Open [the local demo](http://127.0.0.1:8765) and pick a sample photo. On the fir
 run, the demo also fetches the router and U-Net checkpoints using your Git access
 to this repository.
 
+The demo outlines the lesion with the tuned U-Net from the
+[segmentation notebook](notebooks/segmentation.ipynb) once you have run it
+(`models/segmentation/checkpoint.pth`). Without it, the demo uses the bundled
+ResNet-18 U-Net. The melanoma classifier was validated on crops from the bundled
+U-Net and [re-checked with the tuned one](docs/classifier-experiments.md#re-check-with-the-tuned-u-net).
+To use the original inputs, pass
+`--segmentation-model data/checkpoints/demo-checkpoints-v1/unet_segmentation_full.pth`.
+
 For training, download the images, metadata, supplemental metadata, and ground
 truth from [ISIC’s MILK10k downloads](https://challenge.isic-archive.com/data/#milk10k).
 Put the extracted `MILK10k_Training_Input/` folder and all three CSVs directly

@@ -1,5 +1,7 @@
 """Fetch the demo's private inference checkpoints using the checkout's Git remote."""
 
+import os
+import stat
 from pathlib import Path
 from shutil import rmtree
 from subprocess import SubprocessError, run
@@ -12,6 +14,12 @@ ROUTER_MANIFEST = Path("router/model.json")
 DEFAULT_ROUTER_CUTOFF = 9.013080125441775e-05
 SEGMENTATION_CHECKPOINT = Path("unet_segmentation_full.pth")
 CHECKPOINT_FILES = (SEGMENTATION_CHECKPOINT, ROUTER_MANIFEST, *(Path(f"router/fold-{fold}-refit.pt") for fold in range(1, 4)))
+
+
+def remove_read_only(function, path, _error) -> None:
+    # Git marks its object files read-only, and Windows refuses to delete read-only files.
+    os.chmod(path, stat.S_IWRITE)
+    function(path)
 
 
 def complete(directory: Path) -> bool:
@@ -56,7 +64,7 @@ def download_checkpoints(repo: Path, data_dir: Path) -> Path:
         if revision.stdout.strip() != CHECKPOINT_COMMIT or not complete(bundle):
             raise RuntimeError(f"The {CHECKPOINT_TAG} checkpoint bundle did not match this version of the demo.")
 
-        rmtree(bundle / ".git")
+        rmtree(bundle / ".git", onexc=remove_read_only)
         try:
             bundle.rename(destination)
         except OSError:

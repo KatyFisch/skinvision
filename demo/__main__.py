@@ -23,7 +23,7 @@ from classifiers.dermfm_zero import WEIGHTS_FILENAME, checkpoint_dir, download
 from classifiers.export_padded_crop import PaddedCropTorchModel
 from classifiers.lesion_crop import crop_with_skin_margin, frame_photo, skin_margin_box
 from classifiers.model import DermFMClassifier
-from classifiers.segmentation import LesionSegmenter
+from classifiers.segmentation import LesionSegmenter, is_training_folder
 from classifiers.single_photo import LesionRouter, PhotoClassifier
 from demo.gradcam_heatmap import heatmap_overlay, padded_crop_heatmap
 from demo.model_assets import DEFAULT_ROUTER_CUTOFF, ROUTER_MANIFEST, SEGMENTATION_CHECKPOINT, download_checkpoints
@@ -220,7 +220,12 @@ def main() -> None:
     )
     parser.add_argument("--router-model", type=Path, help="Use a local router manifest instead of the pinned demo router")
     parser.add_argument("--other-model", type=Path, help="Use a local direct 11-class run instead of the bundled heads")
-    parser.add_argument("--segmentation-model", type=Path, help="Use a local U-Net checkpoint file or extracted folder")
+    parser.add_argument(
+        "--segmentation-model",
+        type=Path,
+        help="Use a U-Net training folder (config.json + checkpoint.pth), checkpoint file or extracted folder. "
+        "Default: the tuned model in models/segmentation/ if trained, else the bundled ResNet-18 U-Net",
+    )
     parser.add_argument("--mel-nv-only", action="store_true", help="Use the padded-crop classifier without routing")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--device", choices=["cpu", "mps", "cuda"])
@@ -247,13 +252,17 @@ def main() -> None:
     if use_routing and not all((other_model / name).is_file() for name in ("metrics.json", "heads.joblib")):
         parser.error("Pass --other-model with a direct 11-class directory containing metrics.json and heads.joblib.")
 
+    # The tuned U-Net from notebooks/segmentation.ipynb (checkpoint.pth is not in git; run the notebook to create it)
+    tuned_segmentation = ROOT.parent / "models" / "segmentation"
     local_checkpoint = ROOT.parent / "models" / SEGMENTATION_CHECKPOINT
     extracted = local_checkpoint.with_suffix("")
     checkpoint = args.segmentation_model.expanduser() if args.segmentation_model else None
-    if checkpoint is not None and not (checkpoint.is_file() or (checkpoint / "data.pkl").is_file()):
-        parser.error("Pass --segmentation-model with the U-Net checkpoint or its extracted folder.")
+    if checkpoint is not None and not (checkpoint.is_file() or (checkpoint / "data.pkl").is_file() or is_training_folder(checkpoint)):
+        parser.error("Pass --segmentation-model with a U-Net training folder, checkpoint file or extracted folder.")
     if checkpoint is None:
-        if (extracted / "data.pkl").is_file():
+        if is_training_folder(tuned_segmentation):
+            checkpoint = tuned_segmentation
+        elif (extracted / "data.pkl").is_file():
             checkpoint = extracted
         elif local_checkpoint.is_file():
             checkpoint = local_checkpoint

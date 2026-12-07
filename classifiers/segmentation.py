@@ -1,4 +1,12 @@
-"""Load the lesion U-Net and produce a mask aligned with the clinical photo."""
+"""Load the lesion U-Net and produce a mask aligned with the clinical photo.
+
+Two checkpoint formats are supported:
+- a training folder from the segmentation notebook (models/segmentation/), with
+  config.json and checkpoint.pth; the model is rebuilt from the config, so any
+  tuned architecture works;
+- the legacy ResNet-18 U-Net exported as one .pth file (or its extracted
+  folder), as in the demo-checkpoints-v1 bundle.
+"""
 
 from io import BytesIO
 from pathlib import Path
@@ -15,6 +23,7 @@ from torch import nn
 from torchvision.models.resnet import BasicBlock
 
 from classifiers.encoders import imagenet_normalize
+from skinvision.segmentation import build_model, load_config
 
 SEGMENTATION_SIZE = (512, 384)
 
@@ -58,17 +67,33 @@ def load_checkpoint(path: Path) -> nn.Module | dict[str, torch.Tensor]:
             return torch.load(packed, map_location="cpu", weights_only=True)
 
 
+def is_training_folder(path: Path) -> bool:
+    """True for a folder written by skinvision.segmentation.train (config.json + checkpoint.pth)."""
+    return (path / "config.json").is_file() and (path / "checkpoint.pth").is_file()
+
+
 class LesionSegmenter:
     def __init__(self, checkpoint: Path, device: torch.device) -> None:
-        saved = load_checkpoint(checkpoint)
-        model = smp.Unet(encoder_name="resnet18", encoder_weights=None, in_channels=3, classes=1)
-        model.load_state_dict(saved.state_dict() if isinstance(saved, nn.Module) else saved)
+        if is_training_folder(checkpoint):
+            config = load_config(checkpoint / "config.json")
+            config.encoder_weights = None  # the checkpoint holds all weights
+            model = build_model(config)
+            model.load_state_dict(torch.load(checkpoint / "checkpoint.pth", map_location="cpu", weights_only=True))
+            self.size = config.image_size
+        else:
+            saved = load_checkpoint(checkpoint)
+            if isinstance(saved, nn.Module):
+                model = saved  # a whole serialized U-Net carries its own architecture
+            else:
+                model = smp.Unet(encoder_name="resnet18", encoder_weights=None, in_channels=3, classes=1)
+                model.load_state_dict(saved)
+            self.size = SEGMENTATION_SIZE
         self.model = model.eval().to(device)
         self.device = device
 
     @torch.inference_mode()
     def mask(self, photo: Image.Image) -> Image.Image:
-        resized = photo.resize(SEGMENTATION_SIZE, Image.Resampling.BILINEAR)
+        resized = photo.resize(self.size, Image.Resampling.BILINEAR)
         tensor = imagenet_normalize(resized).unsqueeze(0).to(self.device)
         logits = self.model(tensor)
         aligned = nn.functional.interpolate(logits, size=(photo.height, photo.width), mode="bilinear", align_corners=False)
