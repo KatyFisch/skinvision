@@ -12,7 +12,7 @@ from sklearn.pipeline import Pipeline
 from torch import nn
 
 from classifiers import dermfm_zero
-from classifiers.model import TASK_LABELS, load_classifier_run
+from classifiers.model import TASK_LABELS, Task, load_classifier_run
 from classifiers.score_bands import melanoma_score_band
 
 FORMAT = "skinvision.padded-crop.v1"
@@ -60,7 +60,7 @@ class PaddedCropScoreModel(nn.Module):
         return logits.sigmoid().mean(dim=-1)
 
     def forward(self, images: torch.Tensor) -> torch.Tensor:
-        """Return scores in NV, MEL order for normalized NCHW input."""
+        """Return scores in (not melanoma, melanoma) order for normalized NCHW input."""
         melanoma = self.score_embeddings(self.encoder(images))
         scores = torch.stack((1 - melanoma, melanoma), dim=1)
         return scores.float().to(images.device) if images.device.type == "mps" else scores
@@ -68,11 +68,13 @@ class PaddedCropScoreModel(nn.Module):
 
 class PaddedCropTorchModel(PaddedCropScoreModel):
     encoder: dermfm_zero.DermFMVisionTransformer
+    task: Task = "padded_crop"
+    route = "MEL_OR_NV"
     labels = TASK_LABELS["padded_crop"]
 
     def __init__(self, checkpoint_path: Path, data_dir: Path, device: torch.device) -> None:
         if checkpoint_path.is_dir():
-            _, cutoff, heads = load_classifier_run(checkpoint_path, expected_task="padded_crop")
+            _, cutoff, heads = load_classifier_run(checkpoint_path, expected_task=self.task)
             tensors = head_tensors(heads)
         else:
             checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
@@ -97,11 +99,19 @@ class PaddedCropTorchModel(PaddedCropScoreModel):
         if not math.isfinite(melanoma):
             raise RuntimeError("The classifier returned an invalid melanoma score")
         return {
-            "research_prediction": "MEL" if melanoma >= self.cutoff else "NV",
-            "route": "MEL_OR_NV",
+            "research_prediction": "MEL" if melanoma >= self.cutoff else self.labels[0],
+            "route": self.route,
             "melanoma_score": melanoma,
             "melanoma_score_band": melanoma_score_band(melanoma, self.cutoff),
         }
+
+
+class MelanomaScreenTorchModel(PaddedCropTorchModel):
+    """Melanoma-vs-rest heads scored on the full photo, loaded from a saved run directory."""
+
+    task = "mel_vs_rest"
+    route = "MEL_OR_REST"
+    labels = TASK_LABELS["mel_vs_rest"]
 
 
 def main() -> None:

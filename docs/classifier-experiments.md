@@ -23,6 +23,38 @@ Keep the originals-only 11-class model for naming other diagnoses. It had the
 higher observed macro F1 in its [rotation comparison](../notebooks/experiments/04_multiclass_rotation.ipynb).
 These are exploratory results on reused clinical photos with calibration-set cutoffs.
 
+### In the demo
+
+The demo runs this model on every photo. We refit it with the
+[training notebook](../notebooks/train_app_classifiers.ipynb) recipe and checked
+the heads in under `models/mel-vs-rest/`. The refit flags 89 of 90 melanomas
+with 236 false alarms on the v2 holdout, one fewer than the recorded run.
+Photos below the cutoff get the highest-scoring other diagnosis, including
+nevus, from the checked-in 11-class model.
+
+| Demo on its MILK10k holdout | Melanomas flagged | False alarms |
+| --- | ---: | ---: |
+| Router + padded-crop specialist (v1) | 87/90 | 640/958 |
+| Melanoma-vs-rest, then 11-class (v2) | 89/90 | 236/959 |
+
+The v2 holdout is the v1 holdout plus one lesion.
+
+- **Nevi remain hard.** Of 149 holdout nevi, 121 are still flagged as melanoma
+  and 20 are named nevus. The drop in false alarms comes from other diagnoses,
+  mostly basal cell carcinoma.
+- **One gallery melanoma is missed.** The bundled sample `foot-melanoma.jpg`
+  scores 0.032, below the 0.042 cutoff, and is named nevus. The earlier demo
+  flagged it with a low score. We kept the calibrated cutoff, since moving it to
+  fit one sample would invalidate the comparison. The demo shows a nevus result
+  as "Below the melanoma flag threshold" and says melanoma is still possible.
+- **Naming other diagnoses.** The label is correct for 565 of the 724 photos
+  below the cutoff. Macro F1 for the combined output is 0.32, the same as the
+  11-class model alone.
+- **Empty masks.** The U-Net now draws the outline and limits the heatmap, and
+  the classifier does not use it. It finds no lesion in 12 holdout photos. The
+  demo still shows a melanoma flag for those (4 photos, 2 of them melanomas)
+  and asks for a new photo otherwise.
+
 ## Earlier classifier experiments
 
 The retained workflow trains two classifiers on clinical close-ups from MILK10k. Both use
@@ -32,7 +64,7 @@ uses the same three members to score calibration and holdout photos. The default
 cutoff is set on calibration melanomas to target 95% sensitivity.
 
 We kept **padded-crop MEL vs. NV** as the binary model because it met the melanoma
-sensitivity target on the local holdout and is the model the demo already uses.
+sensitivity target on the local holdout and was the model the demo used at the time.
 We kept **direct 11-class** as the all-diagnosis model because it met the same
 target with the strongest macro F1 among the 11-class options that reached it.
 Its decision rule flags MEL at the calibrated cutoff, then picks the highest-scoring
@@ -71,7 +103,7 @@ A clear advantage over the original image would require more evidence.
 
 ### Re-check with the tuned U-Net
 
-The demo now segments with the tuned ResNet-34 U-Net from the
+The demo segments with the tuned ResNet-34 U-Net from the
 [segmentation notebook](../notebooks/segmentation.ipynb) instead of the bundled
 ResNet-18 U-Net. We re-scored the checked-in padded-crop heads on the v1
 calibration and holdout lesions with crops from both U-Nets. The heads and the
@@ -88,7 +120,7 @@ than 21 of 149 nevi.
 | Demo pipeline: MEL flagged | 87/90 | 87/90 |
 | Demo pipeline: false alarms | 687/958 | 640/958 |
 
-The demo pipeline row includes the router: a lesion goes to the padded-crop
+The demo pipeline rows describe the earlier routed demo: a lesion goes to the padded-crop
 model if the router sends it there or its mask is empty. Most of the drop in
 false alarms comes from empty masks. The bundled U-Net found nothing in 116 of
 504 holdout BCCs. With its masks, 47 lesions reached the melanoma model only
@@ -168,7 +200,8 @@ all 11 categories. The final DermFM run was `20261122T105620130348Z-dermfm_zero_
 
 ## Demo router cutoff
 
-The demo reuses the clinical ResNet-18 router weights from
+With `--model models/mel-vs-nv-padded-crop.pth`, the demo reuses the clinical
+ResNet-18 router weights from
 `20261121T200623773355Z`. Its cutoff is the 342nd-highest router score among
 the 360 development melanomas, scored by their held-out fold models. The
 cutoff routed 95% (342/360) of those melanomas to the MEL-vs-NV model.

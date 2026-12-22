@@ -66,10 +66,11 @@ Padded-crop inference also needs the U-Net checkpoint. Keep the raw data,
 per-run manifests, training outputs, and downloaded encoder weights local.
 Load model bundles from trusted sources.
 
-The [demo](../README.md#run-the-local-photo-demo) uses the checked-in padded-crop
-and direct 11-class heads and fetches the router and U-Net checkpoints from the
-repository on first use. Pass a saved padded-crop directory with `--model` to
-try a new run. The demo also accepts the existing ResNet cascade `model.json`
+The [demo](../README.md#run-the-local-photo-demo) uses the checked-in melanoma-vs-rest
+and direct 11-class heads. It fetches the U-Net checkpoint from the repository
+on first use unless the tuned U-Net is trained locally. Pass a saved
+melanoma-vs-rest or padded-crop directory with `--model` to try a new run. A
+padded-crop model also uses the router checkpoint. The demo also accepts the existing ResNet cascade `model.json`
 and its referenced checkpoints.
 
 ## Explain a padded-crop prediction

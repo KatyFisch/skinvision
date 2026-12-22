@@ -22,7 +22,7 @@ from classifiers.eval_split.create_splits import (
     duplicate_groups,
     merge_pixel_duplicate_groups,
 )
-from classifiers.export_padded_crop import PaddedCropTorchModel, export_heads
+from classifiers.export_padded_crop import MelanomaScreenTorchModel, PaddedCropTorchModel, export_heads
 from classifiers.model import TASK_LABELS, DermFMClassifier, Task
 from classifiers.score_bands import melanoma_score_band
 from classifiers.train import (
@@ -263,6 +263,8 @@ class ClassifierTrainingTest(TestCase):
                             exported = root / "heads.pth"
                             export_heads(output, exported)
                             demo_results = [PaddedCropTorchModel(path, root, config.device).predict(photo) for path in (output, exported)]
+                        elif task == "mel_vs_rest":
+                            demo_results = [MelanomaScreenTorchModel(output, root, config.device).predict(photo)]
                     self.assertEqual(result["research_prediction"], predictions["holdout"].at[sample_id, "prediction"])
                     score = result["melanoma_score"]
                     assert isinstance(score, float)
@@ -284,6 +286,11 @@ class ClassifierTrainingTest(TestCase):
                         with patch.object(reloaded, "score_photo", return_value=competing_scores):
                             self.assertEqual(reloaded.predict_other(photo), ("BCC", 0.20))
                     else:
+                        for demo_result in demo_results:
+                            self.assertEqual(demo_result["research_prediction"], result["research_prediction"])
+                            demo_score = demo_result["melanoma_score"]
+                            assert isinstance(demo_score, float)
+                            np.testing.assert_allclose(demo_score, score, rtol=1e-6)
                         self.assertEqual(set(rows["diagnosis_code"]), set(MILK_DIAGNOSES))
                         self.assertEqual(set(predictions["holdout"]["prediction"]), set(TASK_LABELS[task]))
                         self.assertEqual(reports["holdout"]["classification_report"]["NOT_MEL"]["support"], 100)

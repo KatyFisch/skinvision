@@ -23,8 +23,10 @@ class DemoSegmentationTest(TestCase):
         segmenter.mask.return_value = self.mask
         self.segmenter = segmenter
 
-    def start_client(self, *, padded_crop: bool = False, routing: tuple[Mock, Mock] | None = None) -> None:
-        self.state = DemoState(ModelStatus.READY, DemoModels(self.classifier, self.segmenter, padded_crop, routing))
+    def start_client(
+        self, *, padded_crop: bool = False, routing: tuple[Mock, Mock] | None = None, screen_other: Mock | None = None
+    ) -> None:
+        self.state = DemoState(ModelStatus.READY, DemoModels(self.classifier, self.segmenter, padded_crop, routing, screen_other))
         handler = partial(DemoHandler, model_state=lambda: self.state, inference_lock=Lock())
         server = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), handler))
         Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
@@ -194,4 +196,37 @@ class DemoSegmentationTest(TestCase):
         classified = self.classifier.predict.call_args.args[0]
         self.assertIsNone(ImageChops.difference(classified, self.photo).getbbox())
         router.uses_specialist.assert_not_called()
+        other.predict_other.assert_not_called()
+
+    def test_melanoma_screen_scores_the_full_photo_and_names_unflagged_lesions(self) -> None:
+        other = Mock()
+        other.predict_other.return_value = ("NV", 0.75)
+        self.start_client(screen_other=other)
+        self.photo.paste((210, 25, 40), (220, 170, 255, 190))
+        self.mask.paste(255, (220, 170, 255, 190))
+        flagged = {"research_prediction": "MEL", "route": "MEL_OR_REST", "melanoma_score": 0.5, "melanoma_score_band": "moderate"}
+        below = {"research_prediction": "NOT_MEL", "route": "MEL_OR_REST", "melanoma_score": 0.01, "melanoma_score_band": "below"}
+        named = {**below, "research_prediction": "NV", "route": "OTHER", "diagnosis_score": 0.75}
+
+        for prediction, expected, other_calls in ((flagged, flagged, 0), (below, named, 1)):
+            with self.subTest(prediction=prediction["research_prediction"]):
+                self.classifier.predict.return_value = prediction
+                self.send_photo(ANALYSIS_STREAM)
+                with self.client.getresponse() as response:
+                    self.assertTrue(json.loads(response.readline())["outline"])
+                    self.assertEqual(json.loads(response.readline()), {**expected, "analysis_input": "full_frame"})
+                self.assertIsNone(ImageChops.difference(self.classifier.predict.call_args.args[0], self.photo).getbbox())
+                self.assertEqual(other.predict_other.call_count, other_calls)
+        self.assertIsNone(ImageChops.difference(other.predict_other.call_args.args[0], self.photo).getbbox())
+        self.assertEqual(other.predict_other.call_args.kwargs["excluded"], {"MEL"})
+
+    def test_melanoma_screen_without_a_lesion_still_shows_a_flag(self) -> None:
+        other = Mock()
+        self.start_client(screen_other=other)
+        for prediction, shown in (("MEL", "MEL"), ("NOT_MEL", None)):
+            with self.subTest(prediction=prediction):
+                self.classifier.predict.return_value = {"research_prediction": prediction, "route": "MEL_OR_REST"}
+                self.send_photo("application/json")
+                with self.client.getresponse() as response:
+                    self.assertEqual(json.load(response)["research_prediction"], shown)
         other.predict_other.assert_not_called()

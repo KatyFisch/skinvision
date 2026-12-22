@@ -31,16 +31,18 @@ If you authenticate with `uv run --locked hf auth login`, you can omit
 `--env-file .env` from the demo and training commands.
 
 Open [the local demo](http://127.0.0.1:8765) and pick a sample photo. On the first
-run, the demo also fetches the router and U-Net checkpoints using your Git access
-to this repository.
+run, the demo also fetches the U-Net checkpoint using your Git access to this
+repository, unless you have trained the tuned U-Net.
 
 The demo outlines the lesion with the tuned U-Net from the
 [segmentation notebook](notebooks/segmentation.ipynb) once you have run it
 (`models/segmentation/checkpoint.pth`). Without it, the demo uses the bundled
-ResNet-18 U-Net. The melanoma classifier was validated on crops from the bundled
-U-Net and [re-checked with the tuned one](docs/classifier-experiments.md#re-check-with-the-tuned-u-net).
-To use the original inputs, pass
-`--segmentation-model data/checkpoints/demo-checkpoints-v1/unet_segmentation_full.pth`.
+ResNet-18 U-Net.
+
+A [melanoma-vs-rest model](docs/classifier-experiments.md#in-the-demo) checks every
+full photo first. If it does not flag melanoma, the 11-class model names the most
+likely other diagnosis. To run the earlier demo with the router and the
+melanoma-vs-nevus model, pass `--model models/mel-vs-nv-padded-crop.pth`.
 
 For training, download the images, metadata, supplemental metadata, and ground
 truth from [ISIC’s MILK10k downloads](https://challenge.isic-archive.com/data/#milk10k).
@@ -80,6 +82,9 @@ uv run --locked python preprocessing/preprocess.py
   [last-block fine-tuning](notebooks/experiments/09_finetune_last_block.ipynb)
   compare three ways to improve the binary model. See the
   [core model decision](docs/classifier-experiments.md#core-model-decision).
+- [Captum explanations](notebooks/captum_classifier.ipynb) show what drives the
+  melanoma-vs-nevus model, with Integrated Gradients on holdout photos and
+  generated "most melanoma" and "most nevus" images.
 - [Padded-crop Grad-CAM](notebooks/explain_padded_crop.ipynb) visualizes what
   influenced a prediction. [Legacy Grad-CAM](notebooks/explain_classification.ipynb)
   explains the earlier classifier.

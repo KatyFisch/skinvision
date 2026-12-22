@@ -20,7 +20,7 @@ from huggingface_hub.errors import HfHubHTTPError
 from PIL import Image, ImageOps
 
 from classifiers.dermfm_zero import WEIGHTS_FILENAME, checkpoint_dir, download
-from classifiers.export_padded_crop import PaddedCropTorchModel
+from classifiers.export_padded_crop import MelanomaScreenTorchModel, PaddedCropTorchModel
 from classifiers.lesion_crop import crop_with_skin_margin, frame_photo, skin_margin_box
 from classifiers.model import DermFMClassifier
 from classifiers.segmentation import LesionSegmenter, is_training_folder
@@ -56,6 +56,8 @@ class DemoModels:
     segmenter: LesionSegmenter
     padded_crop: bool
     routing: tuple[LesionRouter, DermFMClassifier] | None = None
+    # With a melanoma-vs-rest classifier, this names the photos it does not flag.
+    screen_other: DermFMClassifier | None = None
 
 
 @dataclass(frozen=True)
@@ -107,7 +109,7 @@ class DemoHandler(BaseHTTPRequestHandler):
             if stream:
                 self.start_reply(HTTPStatus.OK, ANALYSIS_STREAM)
             with self.inference_lock:
-                if padded_crop:
+                if padded_crop or models.screen_other:
                     photo = frame_photo(photo)
                 mask = models.segmenter.mask(photo)
                 has_mask = mask.getbbox() is not None
@@ -117,7 +119,9 @@ class DemoHandler(BaseHTTPRequestHandler):
                     self.send_event({"overlay": overlay, "outline": outline_path(mask)})
 
                 result: dict[str, str | float | None] = {"research_prediction": None, "route": None}
-                if routing and has_mask and not routing[0].uses_specialist(photo):
+                if models.screen_other:
+                    self.screen_photo(classifier, models.screen_other, photo, mask, result, stream)
+                elif routing and has_mask and not routing[0].uses_specialist(photo):
                     diagnosis, score = routing[1].predict_other(photo)
                     result.update(research_prediction=diagnosis, diagnosis_score=score, route="OTHER", analysis_input="full_frame")
                 elif padded_crop:
@@ -144,6 +148,35 @@ class DemoHandler(BaseHTTPRequestHandler):
                 self.send_event(message)
             else:
                 self.reply_json(HTTPStatus.INTERNAL_SERVER_ERROR, message)
+
+    def screen_photo(
+        self,
+        classifier: PhotoClassifier | PaddedCropTorchModel,
+        other: DermFMClassifier,
+        photo: Image.Image,
+        mask: Image.Image,
+        result: dict[str, str | float | None],
+        stream: bool,
+    ) -> None:
+        """Flag melanoma on the full photo, then name the leading other diagnosis for unflagged photos.
+
+        The classifier does not need the mask, so a flag is shown even without a detected lesion.
+        Other photos without a detected lesion get no result: the app asks for a new photo.
+        """
+        prediction = classifier.predict(photo)
+        has_mask = mask.getbbox() is not None
+        if prediction["research_prediction"] != "MEL" and not has_mask:
+            return
+        result.update(prediction, analysis_input="full_frame")
+        if result["research_prediction"] != "MEL":
+            diagnosis, score = other.predict_other(photo, excluded=frozenset({"MEL"}))
+            result.update(research_prediction=diagnosis, diagnosis_score=score, route="OTHER")
+        elif stream and has_mask and isinstance(classifier, PaddedCropTorchModel):
+            try:
+                heat = padded_crop_heatmap(photo, classifier, "MEL")
+                result["heatmap"] = heatmap_overlay(heat, mask, (0, 0, *photo.size))
+            except RuntimeError as error:
+                self.log_error("Grad-CAM unavailable: %s", error)
 
     def do_GET(self) -> None:
         if self.path == MODEL_STATUS_PATH:
@@ -211,12 +244,13 @@ class DemoHandler(BaseHTTPRequestHandler):
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     data_dir = Path(os.environ.get("MILK10K_DATA_DIR", ROOT.parent / "data")).expanduser()
-    default_model = ROOT.parent / "models/mel-vs-nv-padded-crop.pth"
+    default_model = ROOT.parent / "models/mel-vs-rest"
     parser.add_argument(
         "--model",
         type=Path,
         default=default_model,
-        help="Exported padded-crop heads (.pth), a padded-crop run directory, or a legacy model.json",
+        help="A melanoma-vs-rest run directory (default), exported padded-crop heads (.pth), a padded-crop run directory, "
+        "or a legacy model.json",
     )
     parser.add_argument("--router-model", type=Path, help="Use a local router manifest instead of the pinned demo router")
     parser.add_argument("--other-model", type=Path, help="Use a local direct 11-class run instead of the bundled heads")
@@ -234,13 +268,19 @@ def main() -> None:
     run_dir = model.is_dir()
     if run_dir:
         if not all((model / name).is_file() for name in ("metrics.json", "heads.joblib")):
-            parser.error("Pass --model with the padded-crop run directory containing metrics.json and heads.joblib.")
+            parser.error("Pass --model with a classifier run directory containing metrics.json and heads.joblib.")
     elif not model.is_file():
-        parser.error("Pass --model with exported padded-crop heads (.pth), a padded-crop run directory, or a legacy model.json.")
-    padded_crop = run_dir or model.suffix == ".pth"
+        parser.error("Pass --model with a classifier run directory, exported padded-crop heads (.pth), or a legacy model.json.")
+    # Padded-crop runs saved before the task field existed have no "task".
+    screening = run_dir and json.loads((model / "metrics.json").read_text(encoding="utf-8")).get("task") == "mel_vs_rest"
+    padded_crop = not screening and (run_dir or model.suffix == ".pth")
     use_routing = padded_crop and not args.mel_nv_only
-    if not use_routing and (args.router_model or args.other_model):
-        parser.error("A separate router and other-diagnosis model require a padded-crop --model with routing enabled.")
+    if args.mel_nv_only and not padded_crop:
+        parser.error("--mel-nv-only requires a padded-crop --model, such as models/mel-vs-nv-padded-crop.pth.")
+    if args.router_model and not use_routing:
+        parser.error("A separate router requires a padded-crop --model with routing enabled.")
+    if args.other_model and not (use_routing or screening):
+        parser.error("An other-diagnosis model requires a melanoma-vs-rest --model or a padded-crop --model with routing enabled.")
     router_model = args.router_model
     if router_model is not None:
         router_model = router_model.expanduser()
@@ -249,7 +289,7 @@ def main() -> None:
     local_other = data_dir / "models/direct-11"
     other_default = local_other if local_other.is_dir() else ROOT.parent / "models/direct-11"
     other_model = (args.other_model or other_default).expanduser()
-    if use_routing and not all((other_model / name).is_file() for name in ("metrics.json", "heads.joblib")):
+    if (use_routing or screening) and not all((other_model / name).is_file() for name in ("metrics.json", "heads.joblib")):
         parser.error("Pass --other-model with a direct 11-class directory containing metrics.json and heads.joblib.")
 
     # The tuned U-Net from notebooks/segmentation.ipynb (checkpoint.pth is not in git; run the notebook to create it)
@@ -279,6 +319,10 @@ def main() -> None:
     assert checkpoint is not None
 
     def load_models(segmenter_checkpoint: Path) -> DemoModels:
+        if screening:
+            screen = MelanomaScreenTorchModel(model, data_dir, device)
+            other = DermFMClassifier(other_model, data_dir, device, expected_task="direct_11", encoder=screen.encoder)
+            return DemoModels(screen, LesionSegmenter(segmenter_checkpoint, device), padded_crop=False, screen_other=other)
         classifier = PaddedCropTorchModel(model, data_dir, device) if padded_crop else PhotoClassifier(model, device)
         routing = None
         if use_routing and isinstance(classifier, PaddedCropTorchModel):
@@ -288,7 +332,7 @@ def main() -> None:
             routing = (router, other)
         return DemoModels(classifier, LesionSegmenter(segmenter_checkpoint, device), padded_crop, routing)
 
-    needs_download = padded_crop and not (checkpoint_dir(data_dir) / WEIGHTS_FILENAME).is_file()
+    needs_download = (padded_crop or screening) and not (checkpoint_dir(data_dir) / WEIGHTS_FILENAME).is_file()
     state = DemoState(ModelStatus.DOWNLOADING) if needs_download else DemoState(ModelStatus.READY, load_models(checkpoint))
 
     def download_and_load(segmenter_checkpoint: Path) -> None:

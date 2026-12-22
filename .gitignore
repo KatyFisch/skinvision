@@ -78,6 +78,7 @@ data/*
 *.pkl
 *.joblib
 !/models/direct-11/heads.joblib
+!/models/mel-vs-rest/heads.joblib
 
 # TensorFlow / PyTorch logs
 runs/

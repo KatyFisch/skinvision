@@ -161,13 +161,20 @@ function predictionCopy(data) {
   }
 
   const diagnosis = data.research_prediction;
-  if (data.route === 'MEL_OR_NV' && Object.hasOwn(melanomaOutcomes, data.melanoma_score_band)) {
+  if (['MEL_OR_NV', 'MEL_OR_REST'].includes(data.route) && Object.hasOwn(melanomaOutcomes, data.melanoma_score_band)) {
     const outcome = melanomaOutcomes[data.melanoma_score_band];
     return { ...melanomaResults[outcome], outcome };
   }
+  if (data.route === 'OTHER' && diagnosis === 'NV') {
+    // Moles and melanomas are the hardest pair to tell apart, so a mole result keeps the warning first.
+    return { title: melanomaResults.below.title, description: `The model suggests a mole (nevus). ${melanomaResults.below.description}` };
+  }
   if (data.route === 'OTHER' && Object.hasOwn(diagnoses, diagnosis)) {
     const { label, summary } = diagnoses[diagnosis];
-    return { title: 'Possible diagnosis', description: `The model suggests ${label}.`, summary };
+    // The melanoma screen scores every photo, so an unflagged photo also has a melanoma score.
+    const screened = data.melanoma_score_band === 'below';
+    const note = screened ? ' Its melanoma score is below the flag threshold. Melanoma is still possible.' : '';
+    return { title: 'Possible diagnosis', description: `The model suggests ${label}.${note}`, summary };
   }
   return { title: 'Result unavailable', description: 'Try analyzing the photo again.' };
 }

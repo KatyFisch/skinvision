@@ -99,10 +99,10 @@ class DermFMClassifier:
             result["melanoma_score_band"] = melanoma_score_band(melanoma, self.cutoff)
         return result
 
-    def predict_other(self, photo: Image.Image) -> tuple[str, float]:
-        """Return the leading other diagnosis and its original classifier score."""
+    def predict_other(self, photo: Image.Image, excluded: frozenset[str] = frozenset({"MEL", "NV"})) -> tuple[str, float]:
+        """Return the leading diagnosis outside `excluded` and its original classifier score."""
         scores = self.score_photo(photo)
-        other_indices = (index for index, label in enumerate(self.labels) if label not in {"MEL", "NV"})
+        other_indices = (index for index, label in enumerate(self.labels) if label not in excluded)
         best = max(other_indices, key=lambda index: scores[index])
         return self.labels[best], float(scores[best])
 

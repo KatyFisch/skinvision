@@ -2,8 +2,8 @@
 
 The goal is an educational app that explores possible skin lesion diagnoses
 from an ordinary phone photo. The current classifier workflow uses MILK10k
-clinical photos, with one MEL-vs-NV model for the local demo and one model
-covering all 11 diagnosis codes.
+clinical photos, with one melanoma-vs-rest model for the local demo and one model
+covering all 11 diagnosis codes. A MEL-vs-NV model remains for comparison.
 
 ## What we verified about MILK10k
 
@@ -92,9 +92,9 @@ comparisons and the reserved external phone cohort.
 ## 3. Test the phone-photo workflow with curated examples
 
 - Keep the demo private and use curated, licensed examples. The app defaults
-  to the router, padded-crop specialist, and direct 11-class model, with
-  inference checkpoints downloaded on first launch. It can also load the
-  historical cascade.
+  to the melanoma-vs-rest model, followed by the direct 11-class model for
+  photos it does not flag. It can also load the router with the padded-crop
+  specialist and the historical cascade.
 - Look for independently labeled, self-taken phone photos from the intended
   population. Check label compatibility and measure the effect of device,
   lighting, skin tone, image quality, and unfamiliar conditions. Test how often

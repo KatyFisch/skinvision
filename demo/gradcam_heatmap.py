@@ -146,6 +146,7 @@ def generate_heatmap(image, model, target_category=0, device=None):
 
 
 def padded_crop_heatmap(photo: Image.Image, classifier: PaddedCropTorchModel, prediction: str) -> np.ndarray:
+    """Explain a padded-crop or full-photo melanoma prediction on the photo the classifier saw."""
     encoder = classifier.encoder
     image = classifier.image_tensor(photo)
     patch_height, patch_width = encoder.patch_embed.patch_size
